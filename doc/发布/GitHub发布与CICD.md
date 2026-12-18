@@ -173,7 +173,7 @@ macos-15 runner（Apple Silicon）
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.0'
-          host: 'win'
+          host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2022_64'
           cache: true

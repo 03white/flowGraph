@@ -31,7 +31,7 @@ FramelessWindow::FramelessWindow(QWidget *parent)
     MARGINS margins{1, 1, 1, 1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 #elif defined(Q_OS_MACOS)
-#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     // macOS：透明标题栏 + 保留系统原生红绿灯，内容区延伸到标题栏下方
     setWindowFlag(Qt::NoTitleBarBackgroundHint, true);
 #endif
