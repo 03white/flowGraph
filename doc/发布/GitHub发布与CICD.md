@@ -60,7 +60,7 @@ git 提交（commit）
 push tag v1.0.0
   │
   ▼
-macos-14 runner（Apple Silicon）
+macos-15 runner（Apple Silicon）
   │
   ├─ actions/checkout@v4                 拉取代码
   ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
@@ -81,13 +81,13 @@ macos-14 runner（Apple Silicon）
 - **`generate_release_notes: true`**：GitHub 自动根据上个 tag 到当前 tag 的 PR/commit 生成 Release 说明；也可以改成手写 `body_path` 文件。
 - **`if: startsWith(github.ref, 'refs/tags/v')`**：手动 `workflow_dispatch` 运行时只构建并上传 Artifact，不创建 Release；只有推送 tag 时才创建。
 - **Qt 版本**：CI 使用官方 Qt 6.8.0（动态库），与本地 vcpkg 静态 Qt 不同，所以 `package_macos.sh` 增加了一步：若检测到主程序链接了 `@rpath/Qt*` 且存在 `macdeployqt`，就用 `macdeployqt` 把 Qt Framework/插件打进 `.app`，随后再 ad-hoc 签名。
-- **`macos-14` + `CMAKE_OSX_ARCHITECTURES=arm64`**：保证发布产物是 Apple Silicon 版本，与发布策略一致。
+- **`macos-15` + `CMAKE_OSX_ARCHITECTURES=arm64`**：保证发布产物是 Apple Silicon 版本，与发布策略一致。
 
 ### 2.3 `ci.yml` 执行流程
 
 触发条件：`push main`、`pull_request main`、手动触发。
 
-- `build-macos`：macos-14 上装 Qt、编译、检查 `.app` 存在、`lipo -archs`、读取 `Info.plist` 版本号；
+- `build-macos`：macos-15 上装 Qt、编译、检查 `.app` 存在、`lipo -archs`、读取 `Info.plist` 版本号；
 - `build-windows`：windows-latest 上装 Qt 6.8.0 MSVC 2022 x64、CMake 编译、`windeployqt` 部署并检查 `qwindows.dll` 是否存在。
 
 它只验证“能编译/能部署”，不创建 Release，适合每次改代码后自动跑。
