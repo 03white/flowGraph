@@ -1,7 +1,7 @@
 # GitHub 发布（Release）与 CI/CD 学习文档
 
 > 对应仓库：`https://github.com/03white/flowGraph`
-> 适用版本：FlowGraph 1.0.0（macOS Apple Silicon 自动发布；Windows 提供编译 CI，安装包可后续扩展）
+> 适用版本：FlowGraph 1.0.0（macOS Apple Silicon + Windows x64 自动发布）
 
 ---
 
@@ -44,7 +44,7 @@ git 提交（commit）
 ```
 .github/workflows/
 ├── ci.yml        # CI：push/PR 时验证代码能编译（mac + windows）
-└── release.yml   # CD：推送 v* 标签时构建 macOS arm64 DMG 并自动创建 Release
+└── release.yml   # CD：推送 v* 标签时构建 macOS arm64 DMG 与 Windows x64 安装包并自动创建 Release
 ```
 
 ### 2.1 CI 与 CD 的区别
@@ -58,21 +58,27 @@ git 提交（commit）
 
 ```
 push tag v1.0.0
-  │
-  ▼
-macos-15 runner（Apple Silicon）
-  │
-  ├─ actions/checkout@v4                 拉取代码
-  ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
-  ├─ cmake configure                     指定 -DCMAKE_OSX_ARCHITECTURES=arm64
-  ├─ cmake --build                       编译 Release
-  ├─ scripts/package_macos.sh --skip-build
-  │     ├─ 校验主程序仅 arm64
-  │     ├─ macdeployqt 部署动态 Qt（如检测到非静态 Qt）
-  │     ├─ ad-hoc 签名 + 校验
-  │     └─ 生成 dist/FlowGraph-1.0.0-macOS-arm64.dmg + SHA256SUMS.txt
-  ├─ actions/upload-artifact@v4          上传到本次 Actions 运行记录
-  └─ softprops/action-gh-release@v2      创建/更新 GitHub Release，把 DMG 和校验文件作为 Assets 挂上
+  ├─ macos-build（macos-15 / Apple Silicon）
+  │    ├─ actions/checkout@v4
+  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
+  │    ├─ cmake configure（-DCMAKE_OSX_ARCHITECTURES=arm64） + build
+  │    ├─ scripts/package_macos.sh --skip-build
+  │    └─ upload-artifact: FlowGraph-macOS-arm64（DMG）
+  ├─ windows-build（windows-2022）
+  │    ├─ actions/checkout@v4
+  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（win64_msvc2022_64）
+  │    ├─ choco install innosetup             安装 Inno Setup 6
+  │    ├─ cmake configure + build（Visual Studio 17 2022 x64 Release）
+  │    ├─ scripts/package_windows.ps1
+  │    │     ├─ windeployqt 部署 Qt 运行库/插件 + 下载 vc_redist.x64.exe
+  │    │     ├─ 生成 dist/FlowGraph-1.0.0-win64-portable.zip
+  │    │     ├─ ISCC 编译 dist/FlowGraph-1.0.0-win64-setup.exe
+  │    │     └─ 生成 dist/SHA256SUMS-windows.txt
+  │    └─ upload-artifact: FlowGraph-Windows-x64（setup.exe + portable.zip + 校验）
+  └─ publish（ubuntu-latest，needs 两个构建 job，仅 tag 触发）
+       ├─ download-artifact 汇总所有产物到 dist/
+       ├─ sha256sum 生成统一 dist/SHA256SUMS.txt
+       └─ softprops/action-gh-release@v2      创建/更新 GitHub Release 并上传全部 Assets
 ```
 
 关键点说明：
@@ -114,14 +120,16 @@ macos-15 runner（Apple Silicon）
    git tag -a v1.0.1 -m "FlowGraph v1.0.1"
    git push origin v1.0.1
    ```
-4. 打开 GitHub 仓库 → **Actions** → 看到 `Release macOS (Apple Silicon)` 正在运行；
+4. 打开 GitHub 仓库 → **Actions** → 看到 `Release` 正在运行（macos-build + windows-build → publish）；
 5. 等待完成后打开仓库 **Releases** 页面，会看到新版本 `v1.0.1`，下面挂着：
    - `FlowGraph-1.0.1-macOS-arm64.dmg`
+   - `FlowGraph-1.0.1-win64-setup.exe`
+   - `FlowGraph-1.0.1-win64-portable.zip`
    - `SHA256SUMS.txt`
 6. 如需修改说明：Releases 页面编辑 Release 正文即可，附件不需要重新构建。
 
 ### 3.1 只想重新跑构建 / 不发版本
-- Actions → `Release macOS (Apple Silicon)` → `Run workflow`（选择 main 分支）；
+- Actions → `Release` → `Run workflow`（选择 main 分支）；
 - 产物在本次 Workflow 运行页面的 **Artifacts** 区域下载，不会出现在 Releases 里。
 
 ### 3.2 删除/撤回某个 Release 或 tag
@@ -161,39 +169,15 @@ macos-15 runner（Apple Silicon）
 
 ---
 
-## 6. 后续扩展：把 Windows 安装包也纳入自动 Release
+## 6. Windows 安装包自动发布
 
-目前 `release.yml` 只发布 macOS（符合现阶段的发布范围）。后续如需要 Windows 自动发布，可以新增一个 job（示意）：
+`release.yml` 已包含 `windows-build` job：在 `windows-2022` 上安装 Qt 6.8.0 与 Inno Setup 6，构建 Release 后调用 `scripts/package_windows.ps1` 生成：
 
-```yaml
-  windows-release:
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.0'
-          host: 'windows'
-          target: 'desktop'
-          arch: 'win64_msvc2022_64'
-          cache: true
-      - name: Build & Deploy
-        run: |
-          scripts\build_windows.bat
-        env:
-          QT_DIR: ${{ env.QT_ROOT_DIR }}
-      - name: Build installer
-        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\windows\FlowGraph.iss'
-      - name: Upload to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/FlowGraph-*-win64-setup.exe
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-```
+- `dist/FlowGraph-1.0.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
+- `dist/FlowGraph-1.0.0-win64-portable.zip`（免安装绿色包）
+- `dist/SHA256SUMS-windows.txt`（Windows 产物校验值）
 
-> 注意：同一 Release 多个 job 同时上传附件时仍由 `action-gh-release` 合并处理；建议给 Windows job 加 `needs: []` 独立运行，并在 `release.yml` 顶层保留 `permissions: contents: write`。
+最终由 `publish` job 汇总 macOS + Windows 产物、生成统一的 `SHA256SUMS.txt` 并上传到同一个 GitHub Release，避免多个 job 并发写 Release 产生冲突。
 
 ---
 
@@ -203,6 +187,6 @@ macos-15 runner（Apple Silicon）
 - [ ] 发版前确认 `CMakeLists.txt` 版本号已改；
 - [ ] `git tag -a vX.Y.Z -m "..."` 的 tag 一定以 `v` 开头（匹配 `v*`）；
 - [ ] `git push origin vX.Y.Z` 后检查 Actions 运行成功；
-- [ ] Releases 页面确认 DMG + SHA256SUMS 都挂上；
+- [ ] Releases 页面确认 DMG + Windows setup/portable zip + SHA256SUMS 都挂上；
 - [ ] 下载 DMG 在 Apple Silicon 上按安装说明实际装一遍；
 - [ ] 维护 Release Notes，写清新增功能、已知问题、免签名放行方式。
