@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F7DFF"/>
+      <stop offset="1" stop-color="#1B44C4"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆角方形底 -->
+  <rect x="64" y="64" width="896" height="896" rx="210" fill="url(#bg)"/>
+  <!-- 节点阴影 -->
+  <rect x="185" y="221" width="305" height="140" rx="36" fill="#0A1850" opacity="0.18"/>
+  <polygon points="695,361 865,486 695,611 525,486" fill="#0A1850" opacity="0.18"/>
+  <rect x="185" y="696" width="305" height="140" rx="36" fill="#0A1850" opacity="0.18"/>
+  <!-- 连接线 -->
+  <path d="M337 345 V470 H492" fill="none" stroke="#FFFFFF" stroke-width="28"/>
+  <path d="M695 595 V750 H522" fill="none" stroke="#FFFFFF" stroke-width="28"/>
+  <!-- 箭头 -->
+  <polygon points="505,470 462,442 462,498" fill="#FFFFFF"/>
+  <polygon points="500,750 543,722 543,778" fill="#FFFFFF"/>
+  <!-- 节点 -->
+  <rect x="185" y="205" width="305" height="140" rx="36" fill="#FFFFFF"/>
+  <polygon points="695,345 865,470 695,595 525,470" fill="#FFFFFF"/>
+  <rect x="185" y="680" width="305" height="140" rx="36" fill="#FFFFFF"/>
+  <!-- 节点内装饰 -->
+  <rect x="240" y="262" width="150" height="14" rx="7" fill="#3668D8"/>
+  <rect x="240" y="300" width="105" height="14" rx="7" fill="#3668D8"/>
+  <rect x="240" y="737" width="150" height="14" rx="7" fill="#3668D8"/>
+  <rect x="240" y="775" width="105" height="14" rx="7" fill="#3668D8"/>
+  <polygon points="695,444 727,470 695,496 663,470" fill="#3668D8"/>
+</svg>

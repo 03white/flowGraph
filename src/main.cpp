@@ -1,0 +1,681 @@
+#include "ui/MainWindow.h"
+#include "ui/Canvas.h"
+#include "core/Page.h"
+#include "io/ImageExporter.h"
+#include "io/PdfExporter.h"
+#include "io/SvgExporter.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
+#include <QFileOpenEvent>
+#include <QIcon>
+#include <QImage>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QTimer>
+#include <QToolButton>
+
+#include <cmath>
+
+namespace {
+
+bool g_ok = true;
+
+// macOS 访达双击 / 拖到 Dock 打开 .fg 文件时由系统派发 QFileOpenEvent
+class FileOpenHandler : public QObject
+{
+public:
+    explicit FileOpenHandler(MainWindow *window)
+        : QObject(window)
+        , m_window(window)
+    {
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::FileOpen) {
+            auto *openEvent = static_cast<QFileOpenEvent *>(event);
+            const QString path = openEvent->file();
+            if (!path.isEmpty() && m_window)
+                QTimer::singleShot(0, m_window, [this, path] { m_window->openFile(path); });
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    MainWindow *m_window = nullptr;
+};
+
+void check(bool condition, const QString &what)
+{
+    qInfo().noquote() << (condition ? "PASS" : "FAIL") << what;
+    if (!condition)
+        g_ok = false;
+}
+
+void sendMouse(QWidget *widget, QEvent::Type type, const QPointF &pos,
+               Qt::MouseButton button, Qt::MouseButtons buttons)
+{
+    QMouseEvent event(type, pos, widget->mapToGlobal(pos.toPoint()), button, buttons,
+                      Qt::NoModifier);
+    QApplication::sendEvent(widget, &event);
+}
+
+void drag(QWidget *widget, const QPointF &from, const QPointF &to)
+{
+    sendMouse(widget, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseMove, (from + to) / 2, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseMove, to, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+}
+
+void sendDblClick(QWidget *widget, const QPointF &pos)
+{
+    QMouseEvent event(QEvent::MouseButtonDblClick, pos,
+                      widget->mapToGlobal(pos.toPoint()), Qt::LeftButton,
+                      Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(widget, &event);
+}
+
+void sendCharKey(QWidget *widget, int key, const QString &text)
+{
+    QKeyEvent event(QEvent::KeyPress, key, Qt::NoModifier, text);
+    QApplication::sendEvent(widget, &event);
+}
+
+void sendKey(QWidget *widget, int key, Qt::KeyboardModifiers mods = Qt::NoModifier)
+{
+    QKeyEvent event(QEvent::KeyPress, key, mods);
+    QApplication::sendEvent(widget, &event);
+}
+
+void runSelfTest(MainWindow &window)
+{
+    Canvas *canvas = window.canvas();
+    QWidget *viewport = canvas->viewport();
+
+    // 1. 添加并选中
+    ShapeItem *item = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 200, 100), true);
+    check(canvas->itemCount() == 1, QStringLiteral("添加图元后数量为 1"));
+    check(canvas->selectionCount() == 1, QStringLiteral("新图元自动选中"));
+
+    // 2. 命中测试
+    check(item->hitTest(QPointF(200, 150), 3), QStringLiteral("内部点命中图元"));
+    check(!item->hitTest(QPointF(320, 150), 3), QStringLiteral("外部点不命中图元"));
+
+    // 3. 拖动移动
+    drag(viewport, canvas->worldToView(QPointF(200, 150)), canvas->worldToView(QPointF(250, 180)));
+    check(std::abs(item->rect.left() - 150) < 0.6 && std::abs(item->rect.top() - 130) < 0.6,
+          QStringLiteral("拖动后位置 = (%1, %2)").arg(item->rect.left()).arg(item->rect.top()));
+
+    // 4. 右侧控制点缩放
+    const QPointF rightHandle = canvas->worldToView(QPointF(item->rect.right(), item->rect.center().y()));
+    drag(viewport, rightHandle, canvas->worldToView(QPointF(430, item->rect.center().y())));
+    check(std::abs(item->rect.width() - 280) < 3,
+          QStringLiteral("缩放后宽度 = %1").arg(item->rect.width()));
+
+    // 5. 旋转
+    const QPointF center = item->rect.center();
+    const QPointF rotateHandle = canvas->worldToView(QPointF(center.x(), item->rect.top() - 26.0 / canvas->zoom()));
+    drag(viewport, rotateHandle, canvas->worldToView(QPointF(center.x() + 150, center.y())));
+    check(item->rotation > 60 && item->rotation < 120,
+          QStringLiteral("旋转后角度 = %1").arg(item->rotation));
+
+    // 6. 键盘微调
+    sendKey(canvas, Qt::Key_Right);
+    check(std::abs(item->rect.left() - 151) < 0.6, QStringLiteral("方向键微调 1px"));
+
+    // 7. 复制 / 粘贴
+    sendKey(canvas, Qt::Key_C, Qt::ControlModifier);
+    sendKey(canvas, Qt::Key_V, Qt::ControlModifier);
+    check(canvas->itemCount() == 2, QStringLiteral("粘贴后数量 = %1").arg(canvas->itemCount()));
+
+    // 8. 全选 / 删除
+    sendKey(canvas, Qt::Key_A, Qt::ControlModifier);
+    check(canvas->selectionCount() == 2, QStringLiteral("全选数量 = %1").arg(canvas->selectionCount()));
+    sendKey(canvas, Qt::Key_Delete);
+    check(canvas->itemCount() == 0, QStringLiteral("删除后数量 = %1").arg(canvas->itemCount()));
+
+    // 9. 层级：重叠区域命中最上层，置顶/置底生效
+    ShapeItem *a = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 120, 100), false);
+    ShapeItem *b = canvas->addShape(shapes::Kind::Rect, QRectF(140, 140, 120, 100), false);
+    const QPointF overlap(150, 150);
+    check(canvas->hitTestAt(overlap) == b, QStringLiteral("重叠处默认命中后添加的图元"));
+    canvas->selectItem(a);
+    canvas->bringSelectionToFront();
+    check(canvas->hitTestAt(overlap) == a, QStringLiteral("置顶后命中 a"));
+    canvas->sendSelectionToBack();
+    check(canvas->hitTestAt(overlap) == b, QStringLiteral("置底后命中 b"));
+    (void)b;
+
+    // 10. 连接线：锚点吸附、跟随、命中、样式、级联删除
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    ShapeItem *top = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 160, 80), false);
+    ShapeItem *bottom = canvas->addShape(shapes::Kind::Rect, QRectF(100, 400, 160, 80), false);
+    Connector *conn = canvas->addConnectorBetween(top, 2, bottom, 0, false);
+    check(canvas->connectorCount() == 1, QStringLiteral("创建连接线"));
+
+    // 两个锚点分别是 (180,180) 与 (180,400)，中点 (180,290)
+    check(canvas->connectorAt(QPointF(180, 290)) == conn, QStringLiteral("中点命中连接线"));
+
+    // 移动上方图形后，端点跟随，线段位置变化
+    top->rect.translate(100, 0);
+    check(canvas->connectorAt(QPointF(230, 290)) == conn,
+          QStringLiteral("图形移动后连接线跟随到新位置"));
+
+    canvas->selectConnector(conn);
+    canvas->setConnectorLineWidth(4);
+    canvas->setConnectorArrows(1, 2);
+    check(std::abs(conn->style.lineWidth - 4) < 0.01 && conn->startArrow == 1
+              && conn->endArrow == 2,
+          QStringLiteral("连接线样式可修改"));
+
+    // 删除图形时连带删除连接线
+    canvas->selectItem(top);
+    canvas->deleteSelection();
+    check(canvas->connectorCount() == 0, QStringLiteral("删除图形时级联删除连接线"));
+
+    // 11. 连线工具的鼠标交互：两个图形之间拖拽生成连接线
+    canvas->selectAll();
+    canvas->deleteSelection();
+    ShapeItem *s1 = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 160, 80), false);
+    ShapeItem *s2 = canvas->addShape(shapes::Kind::Rect, QRectF(400, 400, 160, 80), false);
+    (void)s1;
+    (void)s2;
+
+    canvas->beginConnectorTool();
+    drag(viewport, canvas->worldToView(QPointF(180, 180)), canvas->worldToView(QPointF(480, 400)));
+    check(canvas->connectorCount() == 1, QStringLiteral("拖拽交互创建连接线"));
+
+    // 落空（起点在空白处）应取消
+    canvas->beginConnectorTool();
+    drag(viewport, canvas->worldToView(QPointF(40, 40)), canvas->worldToView(QPointF(480, 400)));
+    check(canvas->connectorCount() == 1, QStringLiteral("起点在空白处时取消创建"));
+
+    // 12. 文本：渲染数据、样式、双击编辑
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    ShapeItem *textShape = canvas->addShape(shapes::Kind::Rect, QRectF(600, 100, 200, 90), true);
+    textShape->setText(QStringLiteral("测试"));
+    check(canvas->textCharCount() == 2, QStringLiteral("字数统计 = %1").arg(canvas->textCharCount()));
+
+    canvas->setSelectedTextSize(20);
+    canvas->setSelectedTextBold(true);
+    canvas->setSelectedTextAlign(Qt::AlignLeft);
+    check(textShape->style.textSize == 20 && textShape->style.textFont.bold()
+              && (textShape->style.textAlign & Qt::AlignLeft),
+          QStringLiteral("文本样式可修改"));
+
+    sendDblClick(viewport, canvas->worldToView(textShape->rect.center()));
+    check(canvas->isEditingText(), QStringLiteral("双击进入文本编辑"));
+
+    QWidget *editor = QApplication::focusWidget();
+    qInfo().noquote() << "    焦点控件:" 
+                      << (editor ? editor->metaObject()->className() : "none");
+    if (editor) {
+        sendCharKey(editor, Qt::Key_B, QStringLiteral("B"));
+        sendKey(editor, Qt::Key_Return);
+    }
+    check(!canvas->isEditingText(), QStringLiteral("Enter 结束编辑"));
+    check(textShape->text.endsWith(QLatin1Char('B')),
+          QStringLiteral("输入内容写回图元：\"%1\"").arg(textShape->text));
+
+    // 样式与文字的撤销 / 重做
+    canvas->setSelectedTextSize(30);
+    check(textShape->style.textSize == 30, QStringLiteral("修改字号"));
+    canvas->undo();
+    check(textShape->style.textSize == 20, QStringLiteral("撤销字号"));
+    canvas->redo();
+    check(textShape->style.textSize == 30, QStringLiteral("重做字号"));
+    canvas->undo();
+    canvas->undo();
+    check(textShape->text == QStringLiteral("测试"), QStringLiteral("撤销文字输入"));
+    canvas->redo();
+
+    // 13. 撤销 / 重做：绘制、移动
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    const int baseCount = canvas->itemCount();
+    canvas->beginShapeTool(shapes::Kind::Rect);
+    drag(viewport, canvas->worldToView(QPointF(900, 200)),
+         canvas->worldToView(QPointF(1000, 280)));
+    check(canvas->itemCount() == baseCount + 1, QStringLiteral("绘制后数量 +1"));
+
+    canvas->undo();
+    check(canvas->itemCount() == baseCount, QStringLiteral("撤销绘制"));
+
+    canvas->redo();
+    check(canvas->itemCount() == baseCount + 1, QStringLiteral("重做绘制"));
+
+    ShapeItem *moved = canvas->hitTestAt(QPointF(950, 240));
+    check(moved != nullptr, QStringLiteral("重做后图元重新出现"));
+    if (moved) {
+        const QRectF beforeRect = moved->rect;
+        canvas->selectItem(moved);
+        drag(viewport, canvas->worldToView(beforeRect.center()),
+             canvas->worldToView(beforeRect.center() + QPointF(40, 0)));
+        check(moved->rect != beforeRect, QStringLiteral("拖动改变位置"));
+        canvas->undo();
+        check(moved->rect == beforeRect, QStringLiteral("撤销移动恢复位置"));
+    }
+
+    // 14. 撤销删除：图形 + 连接线一起恢复
+    canvas->selectAll();
+    canvas->deleteSelection();
+    ShapeItem *u1 = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 160, 80), false);
+    ShapeItem *u2 = canvas->addShape(shapes::Kind::Rect, QRectF(100, 400, 160, 80), false);
+    canvas->addConnectorBetween(u1, 2, u2, 0, false);
+    canvas->selectItem(u1);
+    canvas->deleteSelection();
+    check(canvas->itemCount() == 1 && canvas->connectorCount() == 0,
+          QStringLiteral("删除图形连带连接线"));
+    canvas->undo();
+    check(canvas->itemCount() == 2 && canvas->connectorCount() == 1,
+          QStringLiteral("撤销后图形与连接线一起恢复"));
+
+    // 15. 文件读写（.fg）
+    canvas->selectAll();
+    canvas->deleteSelection();
+    ShapeItem *f1 = canvas->addShape(shapes::Kind::RoundRect, QRectF(100, 100, 200, 80), false);
+    f1->setText(QStringLiteral("开始"));
+    ShapeItem *f2 = canvas->addShape(shapes::Kind::Diamond, QRectF(120, 300, 180, 120), false);
+    f2->setText(QStringLiteral("判断"));
+    canvas->addConnectorBetween(f1, 2, f2, 0, false);
+
+    const QString path = QDir::tempPath() + QStringLiteral("/flowgraph_selftest.fg");
+    QString fileError;
+    check(canvas->saveToFile(path, &fileError),
+          QStringLiteral("保存 .fg%1").arg(fileError.isEmpty() ? QString()
+                                                              : QStringLiteral("：") + fileError));
+
+    canvas->newDocument();
+    check(canvas->itemCount() == 0 && canvas->connectorCount() == 0,
+          QStringLiteral("新建清空文档"));
+
+    check(canvas->loadFromFile(path, &fileError),
+          QStringLiteral("打开 .fg%1").arg(fileError.isEmpty() ? QString()
+                                                              : QStringLiteral("：") + fileError));
+    check(canvas->itemCount() == 2 && canvas->connectorCount() == 1,
+          QStringLiteral("文档结构恢复（2 图元 + 1 连接线）"));
+    check(canvas->textCharCount() == 4, QStringLiteral("文字恢复"));
+    check(canvas->hitTestAt(QPointF(200, 140)) != nullptr, QStringLiteral("图元几何恢复"));
+    check(canvas->connectorAt(QPointF(205, 240)) != nullptr, QStringLiteral("连接线锚点恢复"));
+
+    // 损坏文件：拒绝且不破坏当前文档
+    const QString badPath = path + QStringLiteral(".bad");
+    {
+        QFile bad(badPath);
+        bad.open(QIODevice::WriteOnly);
+        bad.write("{ not json");
+    }
+    check(!canvas->loadFromFile(badPath, &fileError), QStringLiteral("损坏文件被拒绝"));
+    check(canvas->itemCount() == 2, QStringLiteral("打开失败不破坏当前文档"));
+    QFile::remove(badPath);
+
+    // 16. 导出 PNG / PDF / SVG
+    const QSizeF pageSize = canvas->pageSize();
+    const int itemsBefore = canvas->itemCount();
+    const int connectorsBefore = canvas->connectorCount();
+
+    const QString pngPath = QDir::tempPath() + QStringLiteral("/flowgraph_selftest.png");
+    check(ImageExporter::exportPng(canvas->page(), pngPath, 2, true, &fileError),
+          QStringLiteral("导出 PNG"));
+    const QImage png(pngPath);
+    check(!png.isNull()
+              && png.width() == int(std::lround(pageSize.width() * 2))
+              && png.height() == int(std::lround(pageSize.height() * 2)),
+          QStringLiteral("PNG 尺寸 = 页面 × 2（%1×%2）").arg(png.width()).arg(png.height()));
+
+    const QString pdfPath = QDir::tempPath() + QStringLiteral("/flowgraph_selftest.pdf");
+    check(PdfExporter::exportPdf(canvas->document(), pdfPath, &fileError),
+          QStringLiteral("导出 PDF"));
+    {
+        QFile pdf(pdfPath);
+        pdf.open(QIODevice::ReadOnly);
+        check(pdf.read(4) == QByteArray("%PDF"), QStringLiteral("PDF 文件头正确"));
+    }
+
+    const QString svgPath = QDir::tempPath() + QStringLiteral("/flowgraph_selftest.svg");
+    check(SvgExporter::exportSvg(canvas->page(), svgPath, &fileError),
+          QStringLiteral("导出 SVG"));
+
+    check(canvas->loadFromSvg(svgPath, &fileError), QStringLiteral("回读自有 SVG"));
+    check(canvas->itemCount() == itemsBefore && canvas->connectorCount() == connectorsBefore,
+          QStringLiteral("SVG 回读结构一致"));
+    check(canvas->textCharCount() == 4, QStringLiteral("SVG 回读文字一致"));
+
+    // 17. 多页面
+    canvas->selectAll();
+    canvas->deleteSelection();
+    ShapeItem *pageOneShape = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 160, 80), false);
+    pageOneShape->setText(QStringLiteral("第一页"));
+
+    canvas->addPage();
+    check(canvas->pageCount() == 2, QStringLiteral("新建页面"));
+    check(canvas->currentPage() == 1, QStringLiteral("新建后切到新页面"));
+    check(canvas->itemCount() == 0, QStringLiteral("新页面为空"));
+
+    canvas->setCurrentPage(0);
+    check(canvas->itemCount() == 1 && canvas->textCharCount() == 3,
+          QStringLiteral("切回第一页内容仍在"));
+
+    canvas->renamePage(1, QStringLiteral("流程 B"));
+    check(canvas->pageName(1) == QStringLiteral("流程 B"), QStringLiteral("页面重命名"));
+
+    canvas->setCurrentPage(0);
+    canvas->duplicateCurrentPage();
+    check(canvas->pageCount() == 3 && canvas->itemCount() == 1,
+          QStringLiteral("复制页面（含内容）"));
+    check(canvas->pageNames().last() != canvas->pageNames().first(),
+          QStringLiteral("复制页名称唯一"));
+
+    canvas->removePage(2);
+    check(canvas->pageCount() == 2, QStringLiteral("删除页面"));
+    canvas->undo();
+    check(canvas->pageCount() == 3, QStringLiteral("撤销页面删除"));
+    canvas->redo();
+    check(canvas->pageCount() == 2, QStringLiteral("重做页面删除"));
+
+    canvas->movePage(0, 1);
+    check(canvas->pageName(0) == QStringLiteral("流程 B"), QStringLiteral("调整页面顺序"));
+    canvas->movePage(1, 0);
+    check(canvas->pageName(0) != QStringLiteral("流程 B"), QStringLiteral("页面顺序恢复"));
+
+    // 跨页撤销：在第二页绘制，切回第一页撤销，第二页的图元被撤销
+    canvas->setCurrentPage(1);
+    canvas->beginShapeTool(shapes::Kind::Rect);
+    drag(viewport, canvas->worldToView(QPointF(100, 100)),
+         canvas->worldToView(QPointF(200, 180)));
+    check(canvas->itemCount() == 1, QStringLiteral("第二页绘制图元"));
+    canvas->setCurrentPage(0);
+    canvas->undo();
+    canvas->setCurrentPage(1);
+    check(canvas->itemCount() == 0, QStringLiteral("跨页面撤销生效"));
+    canvas->setCurrentPage(0);
+
+    // 多页面保存 / 打开
+    const QString multiPath = QDir::tempPath() + QStringLiteral("/flowgraph_multi.fg");
+    check(canvas->saveToFile(multiPath, &fileError), QStringLiteral("多页面保存 .fg"));
+    canvas->newDocument();
+    check(canvas->pageCount() == 1, QStringLiteral("新建后恢复单页"));
+    check(canvas->loadFromFile(multiPath, &fileError), QStringLiteral("多页面打开 .fg"));
+    check(canvas->pageCount() == 2 && canvas->pageName(1) == QStringLiteral("流程 B"),
+          QStringLiteral("多页面结构与名称恢复"));
+    canvas->setCurrentPage(0);
+    check(canvas->textCharCount() == 3, QStringLiteral("多页面内容恢复"));
+
+    // 多页 PDF 导出
+    check(PdfExporter::exportPdf(canvas->document(), pdfPath, &fileError),
+          QStringLiteral("多页 PDF 导出"));
+
+    // 18. 对齐 / 分布 / 等宽等高 / 智能辅助线 / 一键美化
+    canvas->selectAll();
+    canvas->deleteSelection();
+    ShapeItem *al1 = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 100, 60), false);
+    ShapeItem *al2 = canvas->addShape(shapes::Kind::Rect, QRectF(300, 200, 160, 80), false);
+    ShapeItem *al3 = canvas->addShape(shapes::Kind::Rect, QRectF(600, 320, 80, 40), false);
+
+    canvas->selectAll();
+    canvas->alignSelection(Qt::AlignLeft);
+    check(al1->rect.left() == 100 && al2->rect.left() == 100 && al3->rect.left() == 100,
+          QStringLiteral("左对齐"));
+    canvas->undo();
+    check(al2->rect.left() == 300, QStringLiteral("撤销左对齐"));
+
+    canvas->selectAll();
+    canvas->alignSelection(Qt::AlignTop);
+    check(al1->rect.top() == 100 && al2->rect.top() == 100 && al3->rect.top() == 100,
+          QStringLiteral("顶端对齐"));
+    canvas->undo();
+
+    canvas->selectAll();
+    canvas->alignSelection(Qt::AlignHCenter);
+    check(std::abs(al1->rect.center().x() - 390) < 0.01, QStringLiteral("水平居中"));
+    canvas->undo();
+
+    canvas->selectAll();
+    canvas->distributeSelection(true);
+    const double gap1 = al2->rect.left() - al1->rect.right();
+    const double gap2 = al3->rect.left() - al2->rect.right();
+    check(std::abs(gap1 - gap2) < 0.01 && std::abs(gap1 - 120) < 0.01,
+          QStringLiteral("水平等间距（间隙 120）"));
+    canvas->undo();
+
+    canvas->selectAll();
+    canvas->equalizeSelection(true);
+    check(al1->rect.width() == 100 && al2->rect.width() == 100 && al3->rect.width() == 100,
+          QStringLiteral("等宽"));
+    canvas->undo();
+    canvas->selectAll();
+    canvas->equalizeSelection(false);
+    check(al1->rect.height() == 60 && al2->rect.height() == 60 && al3->rect.height() == 60,
+          QStringLiteral("等高"));
+    canvas->undo();
+
+    // 智能辅助线吸附：拖动 al1 使其中心 y 接近 al2 的中心 y
+    al1->rect = QRectF(100, 100, 80, 80);
+    al2->rect = QRectF(400, 200, 80, 80);
+    al3->rect = QRectF(600, 600, 80, 80);
+    canvas->selectItem(al1);
+    drag(viewport, canvas->worldToView(QPointF(140, 140)),
+         canvas->worldToView(QPointF(140, 237)));
+    check(std::abs(al1->rect.center().y() - al2->rect.center().y()) < 0.01,
+          QStringLiteral("拖动吸附到其他图形中心线"));
+    canvas->undo();
+
+    // 一键美化
+    canvas->selectItem(al2);
+    canvas->applyTheme(1);
+    check(al2->style.stroke == QColor(0x36, 0x68, 0xD8), QStringLiteral("商务主题"));
+    canvas->undo();
+    check(al2->style.stroke == QColor(0x4E, 0x59, 0x69), QStringLiteral("撤销主题"));
+
+    // 19. 新功能：页面设置撤销、连接线路由与标签、复制内部连线、组合、SVG path 导入
+    canvas->selectAll();
+    canvas->deleteSelection();
+    const QSizeF oldPageSize = canvas->pageSize();
+    canvas->setPageSize(QSizeF(800, 600));
+    check(canvas->pageSize() == QSizeF(800, 600), QStringLiteral("自定义页面尺寸"));
+    canvas->undo();
+    check(canvas->pageSize() == oldPageSize, QStringLiteral("撤销页面尺寸"));
+
+    ShapeItem *ca = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 120, 60), false);
+    ShapeItem *cb = canvas->addShape(shapes::Kind::Rect, QRectF(400, 300, 120, 60), false);
+    Connector *cc = canvas->addConnectorBetween(ca, 1, cb, 3, false);
+    canvas->selectConnector(cc);
+    canvas->setConnectorRoute(int(RouteStyle::Orthogonal));
+    canvas->setConnectorLabel(QStringLiteral("通过"));
+    check(cc->route == int(RouteStyle::Orthogonal) && cc->label == QStringLiteral("通过"),
+          QStringLiteral("连接线折线路径与标签"));
+
+    canvas->selectAll();
+    canvas->copySelection();
+    canvas->pasteClipboard();
+    check(canvas->itemCount() == 4 && canvas->connectorCount() == 2,
+          QStringLiteral("复制粘贴携带内部连接线"));
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    ShapeItem *ga = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 80, 60), false);
+    ShapeItem *gb = canvas->addShape(shapes::Kind::Rect, QRectF(300, 100, 80, 60), false);
+    Q_UNUSED(gb)
+    canvas->selectAll();
+    canvas->groupSelection();
+    canvas->selectItem(ga);
+    check(canvas->selectionCount() == 2, QStringLiteral("组合后选中任一组员选中整组"));
+    canvas->ungroupSelection();
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    const QString extSvg = QDir::tempPath() + QStringLiteral("/flowgraph_ext.svg");
+    {
+        QFile svg(extSvg);
+        if (svg.open(QIODevice::WriteOnly)) {
+            svg.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"300\" "
+                      "viewBox=\"0 0 400 300\"><g transform=\"translate(10,20)\">"
+                      "<path d=\"M 0 0 L 100 0 L 100 60 Z\" fill=\"#FF0000\" stroke=\"#000000\"/>"
+                      "<polyline points=\"10,100 80,120 150,100\" fill=\"none\" stroke=\"#0000FF\"/>"
+                      "</g></svg>");
+        }
+    }
+    check(canvas->loadFromSvg(extSvg, &fileError), QStringLiteral("打开外部 SVG（path/polyline）"));
+    check(canvas->itemCount() == 2
+              && canvas->page().items.first()->kind == shapes::Kind::Path,
+          QStringLiteral("外部 SVG path 映射为可编辑路径图元"));
+    QFile::remove(extSvg);
+    canvas->newDocument();
+
+    // 20. UX-01 / UX-03：悬停锚点十字光标 + 从锚点直接拖出正交折线并吸附
+    ShapeItem *h1 = canvas->addShape(shapes::Kind::Rect, QRectF(100, 100, 160, 80), false);
+    ShapeItem *h2 = canvas->addShape(shapes::Kind::Rect, QRectF(400, 100, 160, 80), false);
+    // 先取消选中，避免控制点优先级抢占锚点
+    sendKey(canvas, Qt::Key_Escape);
+    const QPointF fromAnchorWorld = h1->anchor(1); // 右侧中点
+    const QPointF toAnchorWorld = h2->anchor(3);   // 左侧中点
+    sendMouse(viewport, QEvent::MouseMove, canvas->worldToView(fromAnchorWorld),
+              Qt::NoButton, Qt::NoButton);
+    check(viewport->cursor().shape() == Qt::CrossCursor,
+          QStringLiteral("鼠标靠近吸附点光标变为十字形"));
+    drag(viewport, canvas->worldToView(fromAnchorWorld),
+         canvas->worldToView(toAnchorWorld));
+    Connector *direct = canvas->page().connectors.isEmpty()
+                            ? nullptr
+                            : canvas->page().connectors.first();
+    check(direct && direct->from.anchor == 1 && direct->to.anchor == 3,
+          QStringLiteral("从吸附点直接拉线并吸附到目标锚点"));
+    check(direct && direct->route == int(RouteStyle::Orthogonal),
+          QStringLiteral("直接拉出的连接线默认正交折线"));
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    // 清理
+    canvas->selectAll();
+    canvas->deleteSelection();
+
+    // 21. 工具栏页签切换稳定性（页面滚动容器复用）
+    window.selectRibbonTab(1);
+    window.selectRibbonTab(2);
+    window.selectRibbonTab(0);
+    QApplication::processEvents();
+    check(window.canvas() != nullptr, QStringLiteral("工具栏页签切换正常"));
+
+    // 22. UX-07 / UX-08：窄窗口左右箭头翻页、属性抽屉挤压画布
+    window.setPropertyPanelOpen(false, false);
+    QApplication::processEvents();
+    const int canvasWidthClosed = window.canvas()->width();
+    window.setPropertyPanelOpen(true, false);
+    QApplication::processEvents();
+    QApplication::processEvents();
+    check(window.canvas()->width() < canvasWidthClosed,
+          QStringLiteral("展开属性抽屉时画布被向左挤压"));
+    window.setPropertyPanelOpen(false, false);
+    QApplication::processEvents();
+    check(window.canvas()->width() == canvasWidthClosed,
+          QStringLiteral("收起属性抽屉后画布恢复宽度"));
+
+    window.resize(1024, 700);
+    window.setPropertyPanelOpen(true, false);
+    QApplication::processEvents();
+    QApplication::processEvents();
+    int visibleArrows = 0;
+    for (QToolButton *button : window.findChildren<QToolButton *>()) {
+        if ((button->text() == QStringLiteral("‹") || button->text() == QStringLiteral("›"))
+            && button->isVisible()) {
+            ++visibleArrows;
+        }
+    }
+    check(visibleArrows == 2, QStringLiteral("窄窗口工具栏溢出显示左右翻页箭头"));
+    window.setPropertyPanelOpen(false, false);
+    window.resize(1440, 900);
+    QApplication::processEvents();
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    // 必须在 QApplication 构造之前设置：允许 125% / 150% 等非整数缩放不做取整
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
+        Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
+
+    QApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("FlowGraph"));
+    app.setApplicationDisplayName(QStringLiteral("流程图"));
+    app.setOrganizationName(QStringLiteral("FlowGraph"));
+    app.setApplicationVersion(QStringLiteral("1.0.0"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
+
+    MainWindow window;
+    app.installEventFilter(new FileOpenHandler(&window));
+    window.show();
+    window.raise();
+    window.activateWindow();
+
+    const QStringList args = QCoreApplication::arguments();
+
+    const int tabIdx = args.indexOf(QStringLiteral("--tab"));
+    if (tabIdx > 0 && tabIdx + 1 < args.size())
+        window.selectRibbonTab(args.at(tabIdx + 1).toInt());
+
+    if (args.contains(QStringLiteral("--demo")))
+        window.loadDemoContent();
+    if (args.contains(QStringLiteral("--property")))
+        window.setPropertyPanelOpen(true, false);
+    const int sizeIdx = args.indexOf(QStringLiteral("--size"));
+    if (sizeIdx > 0 && sizeIdx + 1 < args.size()) {
+        const QStringList parts = args.at(sizeIdx + 1).split(QLatin1Char('x'));
+        if (parts.size() == 2)
+            window.resize(parts.at(0).toInt(), parts.at(1).toInt());
+    }
+    if (args.contains(QStringLiteral("--conn")))
+        window.canvas()->selectFirstConnector();
+
+    // 支持命令行传入 .fg / .svg 直接打开（跳过带值的开发参数）
+    QString openPath;
+    for (int i = 1; i < args.size(); ++i) {
+        const QString arg = args.at(i);
+        if (arg == QStringLiteral("--screenshot") || arg == QStringLiteral("--tab")
+            || arg == QStringLiteral("--size")) {
+            ++i;
+            continue;
+        }
+        if (arg.startsWith(QStringLiteral("--")))
+            continue;
+        openPath = arg;
+        break;
+    }
+    if (!openPath.isEmpty() && !args.contains(QStringLiteral("--selftest")))
+        window.openFile(openPath);
+
+    if (args.contains(QStringLiteral("--selftest"))) {
+        // 等布局与 fitToWindow 完成后再跑
+        QTimer::singleShot(200, &window, [&window] {
+            window.raise();
+            window.activateWindow();
+            QApplication::setActiveWindow(&window);
+            runSelfTest(window);
+            QCoreApplication::exit(g_ok ? 0 : 1);
+        });
+        return app.exec();
+    }
+
+    // 开发辅助：--screenshot <path> 渲染窗口后截图退出，用于自动化视觉检查
+    const int idx = args.indexOf(QStringLiteral("--screenshot"));
+    if (idx > 0 && idx + 1 < args.size()) {
+        const QString path = args.at(idx + 1);
+        QTimer::singleShot(600, &window, [&window, path] {
+            const bool ok = window.grab().save(path);
+            QCoreApplication::exit(ok ? 0 : 1);
+        });
+    }
+
+    return app.exec();
+}

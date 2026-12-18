@@ -1,0 +1,184 @@
+#pragma once
+
+#include "FramelessWindow.h"
+#include "core/Shapes.h"
+
+#include <QVector>
+
+class Canvas;
+class IconButton;
+class NavTabBar;
+class QComboBox;
+class QDockWidget;
+class QLabel;
+class QSlider;
+class QStackedWidget;
+class QScrollArea;
+class QToolButton;
+class QPropertyAnimation;
+class QVariantAnimation;
+class QTabBar;
+class QVBoxLayout;
+class QHBoxLayout;
+class QGridLayout;
+class SearchBox;
+class ShapePalette;
+class PropertyPanel;
+
+class MainWindow : public FramelessWindow
+{
+    Q_OBJECT
+
+public:
+    explicit MainWindow(QWidget *parent = nullptr);
+
+    // 开发辅助：切换到指定顶部标签（0 开始 / 1 排列 / 2 页面）
+    void selectRibbonTab(int index);
+    // 开发辅助：放入示例图元，用于视觉回归
+    void loadDemoContent();
+    // 开发辅助/外部控制：展开或收起属性抽屉
+    void setPropertyPanelOpen(bool open, bool animate = true);
+    // 外部打开文件（命令行参数 / macOS 文件打开事件）
+    bool openFile(const QString &path);
+    Canvas *canvas() const { return m_canvas; }
+
+protected:
+    void showEvent(QShowEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    struct ShapeGroup
+    {
+        QWidget *header = nullptr;
+        ShapePalette *palette = nullptr;
+        bool collapsible = true;
+        bool userCollapsed = false;
+        bool enabled = true;
+    };
+
+    void setupCollapsibleGroup(ShapeGroup &group, const QString &title);
+    void recordRecentShape(shapes::Kind kind);
+    void refreshRecentShapes();
+
+    QWidget *buildTopArea();
+    QWidget *buildRibbonHolder(QWidget *parent);
+    QWidget *buildRibbonStart();
+    QWidget *buildRibbonArrange();
+    QWidget *buildRibbonPage();
+    QWidget *buildSidebar();
+    QWidget *buildCanvasArea();
+    QWidget *buildRail(QWidget *parent);
+    void positionFloatingTools();
+    void updateRibbonArrows();
+    void scrollRibbonBy(int direction);
+    void setPropertyDrawerOpen(bool open, bool animate = true);
+    void positionDrawerCard();
+    void buildStatusBar();
+    void buildPropertyDock();
+    void applyStyle();
+
+    void addShapeGroup(QVBoxLayout *layout, const QString &title,
+                       const QVector<shapes::Kind> &kinds);
+    void filterShapes(const QString &text);
+
+    IconButton *iconButton(const QString &iconName, const QString &tooltip,
+                           bool withText = false, const QString &text = QString());
+    IconButton *labelButton(const QString &text, const QString &tooltip,
+                            bool checkable = false);
+    QComboBox *makeCombo(int width);
+    QWidget *makeSeparator();
+
+    void choosePageBackground();
+    void applyPagePreset(const QSizeF &size);
+    void syncZoomUi(double zoom);
+    void syncTextUi();
+    void updateWindowTitle();
+    void refreshPageTabs();
+    void syncCurrentPageTab(int index);
+    void renamePageAt(int index);
+
+    void newDocument();
+    void openDocument();
+    bool loadFileInternal(const QString &path);
+    bool saveDocument();
+    bool saveDocumentAs();
+    bool maybeSave();
+    void exportPng();
+    void exportPdf();
+    void exportSvg();
+    void copyAsImage();
+    QString suggestedExportPath(const QString &extension) const;
+    void setGridVisible(bool on);
+    void showTodo(const QString &message);
+    void togglePropertyDock();
+    void updatePropertyControlStates(int selectionCount);
+    void setRibbonVisible(bool visible, bool persist = true);
+    void addRecentFile(const QString &path);
+    void showRecentMenu();
+    void promptCustomPageSize();
+    void swapPageOrientation();
+    void showTemplateMenu();
+    void applyBuiltinTemplate(int index);
+    void doAutosave();
+    void checkAutosaveRecovery();
+    void clearAutosave();
+
+    QWidget *m_ribbonHolder = nullptr;
+    IconButton *m_toolbarToggleButton = nullptr;
+    IconButton *m_topToolbarButton = nullptr;
+    PropertyPanel *m_propertyPanel = nullptr;
+    QVector<QWidget *> m_propertyControls;
+    QTimer *m_autosaveTimer = nullptr;
+    QString m_autosavePath;
+
+    Canvas *m_canvas = nullptr;
+    NavTabBar *m_ribbonTabs = nullptr;
+    QScrollArea *m_ribbonScroll = nullptr;
+    QToolButton *m_ribbonLeftArrow = nullptr;
+    QToolButton *m_ribbonRightArrow = nullptr;
+    QPropertyAnimation *m_ribbonScrollAnim = nullptr;
+    QVector<QWidget *> m_ribbonPages;
+    QStackedWidget *m_ribbonStack = nullptr;
+    NavTabBar *m_sideTabs = nullptr;
+    SearchBox *m_search = nullptr;
+    QStackedWidget *m_sidebarStack = nullptr;
+    QTabBar *m_pageTabs = nullptr;
+
+    QDockWidget *m_propertyDock = nullptr;
+    QWidget *m_propertyPanelCard = nullptr;
+    QWidget *m_propertyDrawer = nullptr;
+    QVariantAnimation *m_drawerAnim = nullptr;
+    int m_drawerWidth = 0;
+    QGridLayout *m_contentGrid = nullptr;
+    QWidget *m_canvasColumn = nullptr;
+    QWidget *m_floatingTools = nullptr;
+    IconButton *m_propertyButton = nullptr;
+    IconButton *m_railGridButton = nullptr;
+    IconButton *m_ribbonGridButton = nullptr;
+    QComboBox *m_pageSizeCombo = nullptr;
+    QComboBox *m_zoomCombo = nullptr;
+    QComboBox *m_fontCombo = nullptr;
+    QComboBox *m_sizeCombo = nullptr;
+    QComboBox *m_alignCombo = nullptr;
+    QComboBox *m_connectorRouteCombo = nullptr;
+    IconButton *m_boldButton = nullptr;
+    IconButton *m_italicButton = nullptr;
+    IconButton *m_underlineButton = nullptr;
+    IconButton *m_textColorButton = nullptr;
+    IconButton *m_undoButton = nullptr;
+    IconButton *m_redoButton = nullptr;
+
+    QLabel *m_statChars = nullptr;
+    QLabel *m_hintLabel = nullptr;
+    class QTimer *m_hintTimer = nullptr;
+    QLabel *m_statShapes = nullptr;
+    QLabel *m_zoomLabel = nullptr;
+    QSlider *m_zoomSlider = nullptr;
+
+    QVector<ShapeGroup> m_shapeGroups;
+    ShapePalette *m_recentPalette = nullptr;
+    QWidget *m_recentHeader = nullptr;
+    int m_moreGroupIndex = -1;
+    bool m_firstShow = true;
+};

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# macOS (Apple Silicon / arm64) 打包脚本：构建 .app -> ad-hoc 签名 -> DMG
+# 用法：
+#   scripts/package_macos.sh              # 重新构建并打包
+#   scripts/package_macos.sh --skip-build # 使用已有 build/FlowGraph.app 打包
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="$(sed -n 's/^project(FlowGraph VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
+VERSION="${VERSION:-1.0.0}"
+APP="build/FlowGraph.app"
+DMG="dist/FlowGraph-${VERSION}-macOS-arm64.dmg"
+STAGE="dist/dmg_stage"
+
+if [[ "${1:-}" != "--skip-build" ]]; then
+  scripts/build_macos.sh
+fi
+
+if [[ ! -d "$APP" ]]; then
+  echo "错误：未找到 $APP，请先执行 scripts/build_macos.sh" >&2
+  exit 1
+fi
+
+# 1. 架构检查：本期只发布 Apple Silicon
+ARCHS="$(lipo -archs "$APP/Contents/MacOS/FlowGraph")"
+echo "检测到架构：$ARCHS"
+if [[ "$ARCHS" != "arm64" ]]; then
+  echo "错误：本期只发布 Apple Silicon (arm64)，当前二进制架构为 $ARCHS" >&2
+  exit 1
+fi
+
+# 2. 确保图标与版本信息完整
+mkdir -p "$APP/Contents/Resources"
+if [[ ! -f "$APP/Contents/Resources/FlowGraph.icns" ]]; then
+  cp resources/icons/app/FlowGraph.icns "$APP/Contents/Resources/FlowGraph.icns"
+fi
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" \
+  "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" \
+  "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile FlowGraph" \
+  "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
+
+# 3. ad-hoc 签名（无 Apple Developer ID）
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+echo "ad-hoc 签名校验通过"
+
+# 4. 制作 DMG（拖拽安装布局）
+rm -rf "$STAGE" "$DMG"
+mkdir -p "$STAGE" dist
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+cat > "$STAGE/安装说明.txt" <<EOF
+FlowGraph ${VERSION}（macOS Apple Silicon）
+
+1. 将 FlowGraph 拖动到 Applications 文件夹完成安装。
+2. 首次打开若提示“无法验证开发者”：
+   - 右键点击 FlowGraph -> 打开 -> 打开；
+   - 或前往“系统设置 -> 隐私与安全性”点击“仍要打开”。
+3. 仅支持 Apple Silicon（M 系列芯片），macOS 11 及以上。
+EOF
+
+hdiutil create -volname "FlowGraph ${VERSION}" -srcfolder "$STAGE" \
+  -ov -format UDZO "$DMG" >/dev/null
+hdiutil verify "$DMG" >/dev/null
+rm -rf "$STAGE"
+
+# 5. 生成校验值
+( cd dist && shasum -a 256 "$(basename "$DMG")" > SHA256SUMS.txt )
+
+echo "打包完成：$DMG"
+cat dist/SHA256SUMS.txt

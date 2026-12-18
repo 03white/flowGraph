@@ -1,0 +1,19 @@
+# 构建产物
+build/
+build-*/
+dist/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.xcodeproj/
+*.o
+*.obj
+
+# IDE
+.vscode/
+.idea/
+*.user
+
+# 系统
+.DS_Store

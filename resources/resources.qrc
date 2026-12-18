@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="appicon.png">icons/app/flowgraph-256.png</file>
+    </qresource>
+</RCC>
