@@ -29,6 +29,22 @@ if [[ "$ARCHS" != "arm64" ]]; then
   exit 1
 fi
 
+# 1.5 动态 Qt 部署（官方 Qt / CI 构建时使用；本地 vcpkg 静态构建自动跳过）
+DEPLOYQT=""
+if [[ -n "${QT_ROOT_DIR:-}" && -x "${QT_ROOT_DIR}/bin/macdeployqt" ]]; then
+  DEPLOYQT="${QT_ROOT_DIR}/bin/macdeployqt"
+elif [[ -n "${QT_DIR:-}" && -x "${QT_DIR}/bin/macdeployqt" ]]; then
+  DEPLOYQT="${QT_DIR}/bin/macdeployqt"
+elif command -v macdeployqt >/dev/null 2>&1; then
+  DEPLOYQT="$(command -v macdeployqt)"
+fi
+if [[ -n "$DEPLOYQT" ]] && otool -L "$APP/Contents/MacOS/FlowGraph" | grep -q "@rpath/Qt"; then
+  echo "检测到动态 Qt，执行 macdeployqt..."
+  "$DEPLOYQT" "$APP" -always-overwrite
+else
+  echo "静态 Qt 或未检测到动态 Qt，跳过 macdeployqt"
+fi
+
 # 2. 确保图标与版本信息完整
 mkdir -p "$APP/Contents/Resources"
 if [[ ! -f "$APP/Contents/Resources/FlowGraph.icns" ]]; then
