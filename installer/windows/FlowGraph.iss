@@ -41,7 +41,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: unchecked
-Name: "runapp"; Description: "安装完成后运行 FlowGraph"; Flags: postinstall unchecked
+Name: "runapp"; Description: "安装完成后运行 FlowGraph"; Flags: unchecked
 
 [Files]
 Source: "{#RepoRoot}\build\deploy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
