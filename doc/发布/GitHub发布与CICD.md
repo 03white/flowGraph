@@ -88,7 +88,7 @@ macos-15 runner（Apple Silicon）
 触发条件：`push main`、`pull_request main`、手动触发。
 
 - `build-macos`：macos-15 上装 Qt、编译、检查 `.app` 存在、`lipo -archs`、读取 `Info.plist` 版本号；
-- `build-windows`：windows-latest 上装 Qt 6.8.0 MSVC 2022 x64、CMake 编译、`windeployqt` 部署并检查 `qwindows.dll` 是否存在。
+- `build-windows`：windows-2022（自带 VS 2022 工具链）上装 Qt 6.8.0 MSVC 2022 x64、CMake 编译、`windeployqt` 部署并检查 `qwindows.dll` 是否存在。
 
 它只验证“能编译/能部署”，不创建 Release，适合每次改代码后自动跑。
 
@@ -167,7 +167,7 @@ macos-15 runner（Apple Silicon）
 
 ```yaml
   windows-release:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
