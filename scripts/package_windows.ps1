@@ -1,6 +1,7 @@
 param(
     [string]$QtDir = "",
     [string]$Iscc = "",
+    [string]$Preset = "windows-msvc-vs2022-release",
     [string]$VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe",
     [switch]$SkipDeploy,
     [switch]$RequireInstaller,
@@ -19,14 +20,18 @@ if (-not $QtDir) { $QtDir = $env:QT_DIR }
 if (-not $QtDir) { $QtDir = $env:QT_ROOT_DIR }
 if (-not $QtDir -and (Test-Path "D:\Qt\6.5.3-msvc-x64")) { $QtDir = "D:\Qt\6.5.3-msvc-x64" }
 
+$config = if ($Preset.EndsWith("-debug")) { "Debug" } else { "Release" }
+$configurePreset = $Preset -replace '-(release|debug)$', ''
+$buildDir = Join-Path $repoRoot "build\$configurePreset"
+
 $deployDir = Join-Path $repoRoot "build\deploy"
 $distDir = Join-Path $repoRoot "dist"
-$exeSource = Join-Path $repoRoot "build\Release\FlowGraph.exe"
+$exeSource = Join-Path $buildDir "$config\FlowGraph.exe"
 $exeDeploy = Join-Path $deployDir "FlowGraph.exe"
 
 if (-not $SkipDeploy) {
     if (-not (Test-Path -LiteralPath $exeSource)) {
-        throw "Missing $exeSource, build Release first"
+        throw "Missing $exeSource, run: cmake --preset $configurePreset; cmake --build --preset $Preset"
     }
     if (-not $QtDir) { throw "Specify Qt directory via -QtDir or QT_DIR / QT_ROOT_DIR" }
     $windeployqt = Join-Path $QtDir "bin\windeployqt.exe"

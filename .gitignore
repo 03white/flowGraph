@@ -12,8 +12,12 @@ Makefile
 
 # IDE
 .vscode/
+.vs/
 .idea/
 *.user
+
+# CMake 个人预设
+CMakeUserPresets.json
 
 # 系统
 .DS_Store

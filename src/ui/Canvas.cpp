@@ -1,5 +1,6 @@
 #include "Canvas.h"
 
+#include "component/ContextMenu.h"
 #include "core/ViewTransform.h"
 #include "io/DocumentIO.h"
 #include "io/SvgImporter.h"
@@ -39,7 +40,6 @@ constexpr double kHandleSize = 8.0;
 constexpr double kHandleHitRadius = 6.0;
 constexpr double kRotateOffset = 26.0;
 constexpr double kMinItemSize = 12.0;
-constexpr double kRulerSize = 20.0;
 constexpr double kAnchorHoverRadius = 10.0;
 constexpr double kAnchorSnapRadius = 18.0;
 
@@ -147,6 +147,22 @@ void Canvas::setPageSize(const QSizeF &size)
 {
     setPageSetup(size, page().background, page().gridSize, page().gridVisible,
                  page().snapToGrid);
+}
+
+void Canvas::resetPageSize(const QSizeF &size)
+{
+    if (m_doc.pageCount() != 1)
+        return;
+    page().size = QSizeF(std::clamp(size.width(), 100.0, 10000.0),
+                         std::clamp(size.height(), 100.0, 10000.0));
+    m_suppressModified = true;
+    m_stack.clear();
+    m_suppressModified = false;
+    setModified(false);
+    updateScrollBars();
+    viewport()->update();
+    notifyInspector();
+    emit pagesChanged();
 }
 
 void Canvas::setPageBackground(const QColor &color)
@@ -329,82 +345,8 @@ void Canvas::paintEvent(QPaintEvent *event)
     paintDrawPreview(p);
     paintConnectorDraft(p);
     paintGuides(p);
-    drawRulers(p);
 }
 
-void Canvas::drawRulers(QPainter &painter)
-{
-    const QRectF topStrip(0, 0, viewport()->width(), kRulerSize);
-    const QRectF leftStrip(0, 0, kRulerSize, viewport()->height());
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0xFA, 0xFA, 0xFA, 235));
-    painter.drawRect(topStrip);
-    painter.drawRect(leftStrip);
-
-    painter.setPen(QPen(QColor(0xE0, 0xE1, 0xE5), 1));
-    painter.drawLine(QPointF(0, kRulerSize + 0.5),
-                     QPointF(viewport()->width(), kRulerSize + 0.5));
-    painter.drawLine(QPointF(kRulerSize + 0.5, 0),
-                     QPointF(kRulerSize + 0.5, viewport()->height()));
-
-    // 选择合适的主刻度间距（屏幕像素 >= 50）
-    const double candidates[] = {10, 20, 50, 100, 200, 500, 1000, 2000, 5000};
-    double step = 100.0;
-    for (double candidate : candidates) {
-        if (candidate * m_zoom >= 50.0) {
-            step = candidate;
-            break;
-        }
-    }
-    const ViewTransform vt = viewTransform();
-    QFont font = painter.font();
-    font.setPixelSize(10);
-    painter.setFont(font);
-
-    const double worldLeft = vt.mapToWorld(QPointF(kRulerSize, 0)).x();
-    const double worldRight = vt.mapToWorld(QPointF(viewport()->width(), 0)).x();
-    const double worldTop = vt.mapToWorld(QPointF(0, kRulerSize)).y();
-    const double worldBottom = vt.mapToWorld(QPointF(0, viewport()->height())).y();
-
-    painter.setClipRect(QRectF(kRulerSize, 0, viewport()->width() - kRulerSize, kRulerSize));
-    const double startX = std::floor(worldLeft / step) * step;
-    const double minor = step / 5.0;
-    for (double x = startX; x <= worldRight + step; x += step) {
-        const double vx = vt.mapToView(QPointF(x, 0)).x();
-        painter.setPen(QPen(QColor(0x86, 0x90, 0x9C), 1));
-        painter.drawLine(QPointF(vx + 0.5, kRulerSize - 7), QPointF(vx + 0.5, kRulerSize));
-        painter.setPen(QColor(0x4E, 0x59, 0x69));
-        painter.drawText(QPointF(vx + 3, kRulerSize - 8), QString::number(int(std::round(x))));
-        painter.setPen(QPen(QColor(0xC9, 0xCD, 0xD4), 1));
-        for (int k = 1; k < 5; ++k) {
-            const double mvx = vt.mapToView(QPointF(x + minor * k, 0)).x();
-            painter.drawLine(QPointF(mvx + 0.5, kRulerSize - 4),
-                             QPointF(mvx + 0.5, kRulerSize));
-        }
-    }
-    painter.setClipRect(QRectF(0, kRulerSize, kRulerSize, viewport()->height() - kRulerSize));
-    const double startY = std::floor(worldTop / step) * step;
-    for (double y = startY; y <= worldBottom + step; y += step) {
-        const double vy = vt.mapToView(QPointF(0, y)).y();
-        painter.setPen(QPen(QColor(0x86, 0x90, 0x9C), 1));
-        painter.drawLine(QPointF(kRulerSize - 7, vy + 0.5), QPointF(kRulerSize, vy + 0.5));
-        painter.save();
-        painter.translate(kRulerSize - 8, vy + 3);
-        painter.rotate(-90);
-        painter.setPen(QColor(0x4E, 0x59, 0x69));
-        painter.drawText(QPointF(0, 0), QString::number(int(std::round(y))));
-        painter.restore();
-        painter.setPen(QPen(QColor(0xC9, 0xCD, 0xD4), 1));
-        for (int k = 1; k < 5; ++k) {
-            const double mvy = vt.mapToView(QPointF(0, y + minor * k)).y();
-            painter.drawLine(QPointF(kRulerSize - 4, mvy + 0.5),
-                             QPointF(kRulerSize, mvy + 0.5));
-        }
-    }
-    painter.restore();
-}
 
 void Canvas::drawGrid(QPainter &painter, const QRectF &pageRect)
 {
@@ -2360,28 +2302,6 @@ void Canvas::mousePressEvent(QMouseEvent *event)
     const QPointF viewPoint = event->position();
     const QPointF world = vt.mapToWorld(viewPoint);
 
-    // 从顶部标尺拖出水平参考线，从左侧标尺拖出垂直参考线
-    if (viewPoint.y() <= kRulerSize && viewPoint.x() > kRulerSize) {
-        m_mode = Mode::DragGuideH;
-        m_draftGuideValid = true;
-        m_draftGuideHorizontal = true;
-        m_draftGuidePos = world.y();
-        m_pressWorld = world;
-        viewport()->update();
-        event->accept();
-        return;
-    }
-    if (viewPoint.x() <= kRulerSize && viewPoint.y() > kRulerSize) {
-        m_mode = Mode::DragGuideV;
-        m_draftGuideValid = true;
-        m_draftGuideHorizontal = false;
-        m_draftGuidePos = world.x();
-        m_pressWorld = world;
-        viewport()->update();
-        event->accept();
-        return;
-    }
-
     // 绘制模式
     if (m_tool == Tool::DrawShape) {
         m_mode = Mode::Drawing;
@@ -2945,11 +2865,11 @@ void Canvas::paintGuides(QPainter &painter)
     painter.setPen(guidePen);
     for (double x : page().guidesV) {
         const qreal vx = vt.mapToView(QPointF(x, 0)).x();
-        painter.drawLine(QPointF(vx, kRulerSize), QPointF(vx, viewport()->height()));
+        painter.drawLine(QPointF(vx, 0), QPointF(vx, viewport()->height()));
     }
     for (double y : page().guidesH) {
         const qreal vy = vt.mapToView(QPointF(0, y)).y();
-        painter.drawLine(QPointF(kRulerSize, vy), QPointF(viewport()->width(), vy));
+        painter.drawLine(QPointF(0, vy), QPointF(viewport()->width(), vy));
     }
     if (m_draftGuideValid) {
         QPen draftPen(QColor(0x36, 0x68, 0xD8), 1.2, Qt::SolidLine);
@@ -3325,7 +3245,7 @@ void Canvas::contextMenuEvent(QContextMenuEvent *event)
         selectConnector(connector);
     }
 
-    QMenu menu(this);
+    ContextMenu menu(this);
     QAction *copy = menu.addAction(QStringLiteral("复制"));
     copy->setShortcut(QKeySequence::Copy);
     copy->setEnabled(!m_selection.isEmpty());

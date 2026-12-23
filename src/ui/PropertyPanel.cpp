@@ -1,7 +1,7 @@
 #include "PropertyPanel.h"
 
 #include "Canvas.h"
-#include "ColorPickerDialog.h"
+#include "component/ColorPickerDialog.h"
 #include "core/Connector.h"
 #include "core/Page.h"
 #include "core/ShapeItem.h"
@@ -48,7 +48,7 @@ QDoubleSpinBox *makeSpin(QWidget *parent, double min, double max, int decimals =
     spin->setDecimals(decimals);
     spin->setSingleStep(step);
     spin->setKeyboardTracking(false);
-    spin->setMinimumWidth(90);
+    spin->setMinimumWidth(72);
     return spin;
 }
 
@@ -56,11 +56,42 @@ void styleButton(QPushButton *button)
 {
     button->setCursor(Qt::PointingHandCursor);
     button->setMinimumHeight(26);
-    button->setStyleSheet(QStringLiteral(
-        "QPushButton{border:1px solid #C9CDD4;border-radius:5px;padding:3px 8px;"
-        "background:#FFFFFF;text-align:left;}"
-        "QPushButton:hover{border-color:#3668D8;}"));
 }
+
+const char *kPropertyPanelStyle = R"(
+QWidget#PropertyPanel { background: transparent; }
+QDoubleSpinBox, QLineEdit, QComboBox {
+    background: #FFFFFF; color: #1F2329; border: 1px solid #E2E4E9; border-radius: 6px;
+    padding: 3px 7px; min-height: 22px;
+    selection-background-color: #3668D8; selection-color: #FFFFFF;
+}
+QDoubleSpinBox:hover, QLineEdit:hover, QComboBox:hover { border-color: #C9CDD4; }
+QDoubleSpinBox:focus, QLineEdit:focus, QComboBox:focus { border-color: #3668D8; }
+QDoubleSpinBox:disabled, QLineEdit:disabled, QComboBox:disabled {
+    background: #EFEFF2; color: #A9AFB8; border-color: #E5E6EB;
+}
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; border: none; }
+QComboBox { padding-right: 22px; }
+QComboBox::drop-down { border: none; width: 20px; background: transparent; }
+QComboBox::down-arrow { image: url(:/icons/ui/chevron-down.svg); width: 10px; height: 10px; }
+QComboBox QAbstractItemView {
+    background: #FFFFFF; border: 1px solid #E5E6EB; border-radius: 6px; padding: 3px;
+    selection-background-color: #EEF3FF; selection-color: #3668D8; outline: none;
+}
+QCheckBox { color: #4E5969; spacing: 6px; }
+QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #C9CDD4;
+                       border-radius: 4px; background: #FFFFFF; }
+QCheckBox::indicator:hover { border-color: #3668D8; }
+QCheckBox::indicator:checked { background: #3668D8; border-color: #3668D8;
+                               image: url(:/icons/ui/check-white.svg); }
+QCheckBox:disabled { color: #A9AFB8; }
+QPushButton { background: #FFFFFF; color: #1F2329; border: 1px solid #E2E4E9;
+              border-radius: 6px; padding: 4px 8px; text-align: left; }
+QPushButton:hover { border-color: #3668D8; color: #3668D8; }
+QPushButton:pressed { background: #EEF3FF; }
+QPushButton:checked { background: #EAF0FF; border-color: #3668D8; color: #3668D8; font-weight: 600; }
+QPushButton:disabled { background: #EFEFF2; color: #A9AFB8; border-color: #E5E6EB; }
+)";
 
 } // namespace
 
@@ -68,6 +99,8 @@ PropertyPanel::PropertyPanel(Canvas *canvas, QWidget *parent)
     : QWidget(parent)
     , m_canvas(canvas)
 {
+    setObjectName(QStringLiteral("PropertyPanel"));
+    setStyleSheet(QString::fromUtf8(kPropertyPanelStyle));
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -98,11 +131,27 @@ PropertyPanel::PropertyPanel(Canvas *canvas, QWidget *parent)
     refresh();
 }
 
+void PropertyPanel::setCanvas(Canvas *canvas)
+{
+    if (m_canvas == canvas)
+        return;
+    if (m_canvas)
+        disconnect(m_canvas, nullptr, this, nullptr);
+    m_canvas = canvas;
+    if (m_canvas) {
+        connect(m_canvas, &Canvas::inspectorChanged, this, &PropertyPanel::refresh);
+        connect(m_canvas, &Canvas::selectionChanged, this, &PropertyPanel::refresh);
+        connect(m_canvas, &Canvas::currentPageChanged, this, &PropertyPanel::refresh);
+        connect(m_canvas, &Canvas::pagesChanged, this, &PropertyPanel::refresh);
+    }
+    refresh();
+}
+
 QWidget *PropertyPanel::buildPagePage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(14, 4, 14, 14);
+    layout->setContentsMargins(12, 4, 12, 12);
     layout->setSpacing(8);
 
     layout->addWidget(sectionLabel(QStringLiteral("背景"), page));
@@ -205,7 +254,7 @@ QWidget *PropertyPanel::buildShapePage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(14, 4, 14, 14);
+    layout->setContentsMargins(12, 4, 12, 12);
     layout->setSpacing(7);
 
     m_shapeSummary = new QLabel(QStringLiteral("图形"), page);
@@ -410,7 +459,7 @@ QWidget *PropertyPanel::buildConnectorPage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(14, 4, 14, 14);
+    layout->setContentsMargins(12, 4, 12, 12);
     layout->setSpacing(7);
 
     layout->addWidget(sectionLabel(QStringLiteral("线条"), page));
@@ -504,13 +553,13 @@ void PropertyPanel::updateSwatch(QPushButton *button, const QColor &color)
     if (color.alpha() == 0) {
         button->setText(QStringLiteral("无填充（透明）"));
         button->setStyleSheet(QStringLiteral(
-            "QPushButton{border:1px solid #C9CDD4;border-radius:5px;padding:3px 8px;"
+            "QPushButton{border:1px solid #E2E4E9;border-radius:6px;padding:4px 8px;"
             "background:#FFFFFF;text-align:left;color:#86909C;}"
-            "QPushButton:hover{border-color:#3668D8;}"));
+            "QPushButton:hover{border-color:#3668D8;color:#3668D8;}"));
     } else {
         button->setText(color.name(QColor::HexRgb).toUpper());
         button->setStyleSheet(QStringLiteral(
-            "QPushButton{border:1px solid #C9CDD4;border-radius:5px;padding:3px 8px;"
+            "QPushButton{border:1px solid #E2E4E9;border-radius:6px;padding:4px 8px;"
             "background:%1;text-align:left;color:%2;}"
             "QPushButton:hover{border-color:#3668D8;}")
                                   .arg(color.name(QColor::HexRgb),

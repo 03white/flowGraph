@@ -51,9 +51,9 @@ private:
     QStringList m_tabs;
     int m_current = 0;
     int m_hover = -1;
-    int m_padding = 22;
-    int m_height = 46;
-    int m_fontPixel = 15;
+    int m_padding = 14;
+    int m_height = 36;
+    int m_fontPixel = 13;
     Qt::Alignment m_align = Qt::AlignHCenter;
     bool m_compact = false;
     QRectF m_indicatorRect;

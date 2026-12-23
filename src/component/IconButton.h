@@ -13,6 +13,8 @@ public:
     explicit IconButton(QWidget *parent = nullptr);
 
     void setIconPixmap(const QPixmap &pixmap);
+    // 使用 SVG 图标（按正常/悬停/激活/禁用状态自动着色）
+    void setIconName(const QString &name, int size = 16);
     void setLabel(const QString &label);
     void setLabelFont(const QFont &font);
 
@@ -29,6 +31,8 @@ private:
     int iconWidth() const;
 
     QPixmap m_pixmap;
+    QString m_iconName;
+    int m_iconSize = 16;
     QString m_label;
     QFont m_labelFont;
     bool m_hover = false;

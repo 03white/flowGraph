@@ -8,54 +8,83 @@
 ## 目录结构
 
 ```
-src/core   与 UI 无关的几何、视口变换、数据模型
-src/ui     窗口、绘图区、面板
-src/render 渲染（M1 起加入）
-src/io     文件与导出（M4 起加入）
-src/command 撤销栈（M4 起加入）
+src/core      与 UI 无关的几何、视口变换、数据模型
+src/component 公共组件（Card/IconButton/IconFactory/NavTabBar/SearchBox/CanvasBoard/ColorPickerDialog/DocumentTabBar/RibbonPanel/FramelessWindow/ShapePalette/ContextMenu）
+src/view      页面（MainWindow 主窗口、HomePage 首页）
+src/ui        编辑区控件（Canvas 画布、PropertyPanel 属性面板）
+src/render    渲染（M1 起加入）
+src/io        文件与导出（M4 起加入）
+src/command   撤销栈（M4 起加入）
 ```
 
 ## 构建
 
-依赖：Qt 6.4+、CMake 3.19+、C++17 编译器。
+依赖：Qt 6.4+、CMake 3.25+（支持 CMakePresets.json v6）、C++17 编译器、Ninja（Ninja 类预设）。
 
-本机使用 vcpkg 的静态 Qt 6.12（`/Users/Admin/vcpkg`，triplet `arm64-osx`）：
+构建统一通过根目录 `CMakePresets.json` 选择「平台 · 编译器套件」，产物输出到 `build/<configure-preset>/`：
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake \
-      -DVCPKG_TARGET_TRIPLET=arm64-osx
-cmake --build build -j
+| 平台 | configure preset | 生成器 / 编译器 | Qt 来源 |
+|---|---|---|---|
+| Windows | `windows-msvc-vs2022` | Visual Studio 17 2022 / MSVC x64 | 官方 Qt（`QT_DIR` / `QT_ROOT_DIR` / `CMAKE_PREFIX_PATH`） |
+| Windows | `windows-msvc-vs2026` | Visual Studio 18 2026 / MSVC x64 | 同上 |
+| Windows | `windows-msvc-ninja` | Ninja Multi-Config / MSVC x64（需 Developer PowerShell） | 同上 |
+| macOS | `macos-clang-ninja` | Ninja Multi-Config / AppleClang arm64 | 官方 Qt（`QT_DIR` / `QT_ROOT_DIR` / `CMAKE_PREFIX_PATH`） |
+| macOS | `macos-clang-vcpkg` | Ninja Multi-Config / AppleClang arm64 | vcpkg 静态 Qt（`VCPKG_ROOT`，triplet `arm64-osx`） |
 
-# 运行
-open build/FlowGraph.app
-# 无 GUI 环境下可截图验证渲染
-./build/FlowGraph.app/Contents/MacOS/FlowGraph --screenshot /tmp/fg.png
-```
+每个 configure preset 都有对应的 build preset（`<configure-preset>-release` / `-debug`，`macos-clang-vcpkg` 仅 Release），同名 workflow preset 可一步完成配置 + 构建。
 
-> 静态 Qt 只有 Release 库，`CMAKE_BUILD_TYPE` 需为 Release/RelWithDebInfo。
-> M4 的 SVG 导出/导入需要 `vcpkg install qt-svg`，当前未安装，CMake 中暂未链接。
-
-使用官方 Qt 安装包时直接指定：
+Qt 路径通过环境变量传入：`QT_DIR`（或 CI 的 `QT_ROOT_DIR`，或标准 `CMAKE_PREFIX_PATH`）；也可追加 `-DCMAKE_PREFIX_PATH=...` 覆盖。
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/macos
+cmake --list-presets                  # 查看当前平台可用预设
 ```
 
-Windows（MSVC + 官方 Qt 安装包）：
+**Windows（MSVC，官方 Qt 安装包）**
 
 ```bat
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
-      -DCMAKE_PREFIX_PATH=C:\Qt\6.8.0\msvc2022_64
-cmake --build build --config Release
+set QT_DIR=C:\Qt\6.8.0\msvc2022_64
+cmake --preset windows-msvc-vs2022            :: 或本机 VS2026：windows-msvc-vs2026
+cmake --build --preset windows-msvc-vs2022-release
+:: 一步完成：
+cmake --workflow --preset windows-msvc-vs2022-release
+
+build\windows-msvc-vs2022\Release\FlowGraph.exe
 ```
+
+> Windows 构建后会自动执行 `windeployqt` 把 Qt 运行库/插件部署到 exe 同目录，可直接运行或在 VS 中调试；不需要时可设 `-DFLOWGRAPH_DEPLOY_QT=OFF` 关闭。
+
+**macOS（Apple Silicon）**
+
+官方 Qt（CI 同款）：
+
+```bash
+export QT_DIR=/path/to/Qt/6.x/macos
+cmake --preset macos-clang-ninja
+cmake --build --preset macos-clang-ninja-release -j
+open build/macos-clang-ninja/Release/FlowGraph.app
+```
+
+vcpkg 静态 Qt（本机开发用，`$HOME/vcpkg`，仅 Release 库）：
+
+```bash
+export VCPKG_ROOT=$HOME/vcpkg
+cmake --workflow --preset macos-clang-vcpkg-release
+# 运行
+open build/macos-clang-vcpkg/Release/FlowGraph.app
+# 无 GUI 环境下可截图验证渲染
+./build/macos-clang-vcpkg/Release/FlowGraph.app/Contents/MacOS/FlowGraph --screenshot /tmp/fg.png
+```
+
+> 静态 Qt 只有 Release 库，`macos-clang-vcpkg` 仅提供 Release。
+> M4 的 SVG 导出/导入需要 `vcpkg install qt-svg`，当前未安装，CMake 中暂未链接。
+> 需要个人化预设时新建 `CMakeUserPresets.json`（已在 `.gitignore` 中忽略）。
 
 ## 发布与安装包
 
-- 发布文档：`doc/发布/发布文档.md`（v1.0.0，Windows x64 + macOS Apple Silicon）
+- 发布文档：`doc/发布/发布文档.md`（v1.1.0，Windows x64 + macOS Apple Silicon）
 - 应用图标：`resources/icons/app/`（含 SVG/PNG/ICNS/ICO 及 `scripts/gen_icon.py`）
-- macOS 打包：`scripts/package_macos.sh`（构建 → ad-hoc 签名 → 生成 `dist/FlowGraph-1.0.0-macOS-arm64.dmg`）
-- Windows：`scripts/build_windows.bat`（构建并 windeployqt 部署到 `build\deploy`）→ Inno Setup 编译 `installer/windows/FlowGraph.iss`
+- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FlowGraph-1.1.0-macOS-arm64.dmg`）
+- Windows：`scripts/build_windows.bat [build-preset]`（按预设构建并 windeployqt 部署到 `build\deploy`，默认 `windows-msvc-vs2022-release`）→ Inno Setup 编译 `installer/windows/FlowGraph.iss`
 
 ## 当前进度
 
@@ -156,7 +185,7 @@ cmake --build build --config Release
 - **属性面板**：右侧面板实时显示页面/图形/连接线属性；支持位置尺寸、旋转、填充/描边/线宽/线型/圆角/阴影、文字、层级、组合、锁定/隐藏；多选可批量修改样式；无选中时显示页面属性（背景、尺寸、横纵向、网格与吸附、显示全部隐藏图元）
 - **颜色选择**：系统色板 + 最近使用 + Hex 输入 + 无填充（透明）
 - **工具栏**：无选中时属性按钮置灰；支持显示/隐藏并持久化；字体/线条颜色、线宽/线型、路径类型（直线/折线/曲线）、箭头样式
-- **窗口**：位置尺寸记忆；macOS 透明标题栏保留原生红绿灯；Windows 使用 DWM 原生圆角与阴影
+- **窗口**：首启默认按工作区自适应（70% 宽 × 80% 高，上限 960×700，最小 800×560）并居中，位置/尺寸/最大化状态记忆并多屏校验；标题栏多文档标签（Windows）/内容区顶部标签条（macOS）；macOS 透明标题栏保留原生红绿灯；Windows 使用 DWM 原生圆角与阴影 + 矢量自绘最小化/最大化/关闭按钮
 - **页面设置**：A3/A4/A5 预设 + 自定义宽高（100~10000px）+ 横向/纵向切换；网格间距；修改页面设置/页面重命名/页面顺序均支持撤销；页面页签显示序号；每页独立记忆视口缩放与滚动位置
 - **图形库**：支持拖拽到画布（落点即左上角）、分类折叠、搜索、最近使用持久化、更多图形展开
 - **连接线进阶**：直线 / 正交折线 / 曲线；折线中段拖动调整拐点；选中连接线可编辑标签文字及背景色；标签与路径随文件/SVG 保存
@@ -167,11 +196,20 @@ cmake --build build --config Release
 - **界面体验优化 v1.2（UX-04～UX-06）**：工具栏投影减淡为柔和底部投影；内容区改为 QGridLayout，工具栏卡片左对齐图形库面板、右对齐画布列（窄窗口按当前页横向滚动）；右侧属性/网格/适应窗口三按钮改为 38×102px 竖向紧凑悬浮工具条，固定贴画布可视区域右上角（内缩 12px），不再占满整列高度
 - **界面体验优化 v1.3（UX-07～UX-09）**：工具栏溢出隐藏横向滚动条，改为左右小箭头平滑翻页（到边界置灰）；属性面板改为右侧滑出抽屉（默认收起，画布右缘固定 12px 边距，点击属性按钮 200ms 动画滑出并挤压画布左移，抽屉内卡片宽 288px）；顶部“开始/排列/页面”页签选中指示条 200ms 平滑滑动
 - **界面体验优化 v1.4（UX-10～UX-12）**：画布页面纸张阴影减淡为 7 层低透明度柔和投影；新增 CanvasBoard 圆角边框画板（圆角 11px + 1px 浅色边框，左贴图形库、底贴状态栏、上距工具栏约 8px、右侧距窗口边框 12px，圆角遮罩裁剪画布/页签）；状态栏缩放滑块已选进度显示为蓝色 #3668D8
+- **跨平台体验优化 v1.5（UX-13～UX-15）**：统一平台字体（Windows Microsoft YaHei UI / macOS PingFang SC）与手绘文字像素对齐、抗锯齿，修复 Windows 页签文字锯齿；Windows 标题栏最小化/最大化/关闭按钮改为 1px 矢量自绘（悬停/按下/还原图标/关闭红底白字）；恢复上次窗口时按所在屏幕校验并保持最大化状态
+- **界面体验与信息架构 v1.6（UX-16～UX-19）**：首启默认窗口按工作区比例自适应（宽 70%、高 80%，上限 960×700，最小 800×560）；页面页签移至底部状态栏左侧（画布纵向回收页签行）；标题栏多文档标签（Windows 内嵌标题栏、macOS 置内容区顶部，支持未保存标记/关闭/拖动排序/右键菜单/Ctrl+W）；新增启动首页（新建空白 A4 横向/纵向/A3 横向、打开文件、最近文件、内置模板与我的模板）
+- **视觉与布局 v1.7（UX-20～UX-21）**：新增公共组件 `ContextMenu` 统一所有右键小菜单板（圆角白卡、圆角悬停项、柔和分隔线）；统一美化文档标签页、页面标签页与滑动块（滚动条滑块、缩放滑块）；内容区改为三列网格，属性抽屉展开/收起只挤压画布列，顶部 Ribbon 工具栏宽度保持不变；架构分层为 `src/component`（公共组件）、`src/view`（页面）、`src/ui`（编辑区控件）
+- **视觉统一 v1.8（UX-22～UX-25）**：移除画布顶部/左侧标尺刻度；图形库与属性面板圆角统一缩小为 6px、属性面板底色改为与图形库一致的浅灰 `#F5F5F5` 并统一美化数值/文本/下拉/复选/按钮输入控件；工具栏压缩高度（64→46）、按钮 28px、面板圆角 8px 更紧凑，工具栏与悬浮工具条图标统一替换为线性 SVG 图标（正常/悬停/激活蓝/禁用灰自动着色）
+- **布局微调 v1.9（UX-26）**：属性面板卡片与抽屉宽度由 288px 收窄为 240px，面板内输入控件最小宽度与内边距同步收紧，展开动画目标宽度保持一致
+- **视觉升级 v1.10（UX-27～UX-28）**：首页改造为「左侧导航（品牌/新建/打开/最近/模板/我的模板）+ 右侧搜索与内容区」工作台风格，支持搜索过滤、空态插画、模板卡片与我的模板；标题栏文档标签改为无边框 Chrome 粘着式（hover 微亮、选中纯白且底部与内容区无缝贴合），移除标题栏底部分隔线
+- **细节打磨 v1.11（UX-29）**：文档标签 hover/选中底部两角外扩粘着脚、`+ 新建` 紧跟最右标签；首页导航预留导入/我的收藏/我的云文件/协作/回收站占位入口并修复切换崩溃；首页显示底部状态栏；顶部「开始/排列/页面」标签更小更紧凑
+- **系统集成 v1.12（UX-30）**：Windows 新增系统托盘（托盘图标 + 圆角右键菜单：显示主窗口/隐藏到托盘/新建文档/首页/关闭按钮最小化到托盘/退出；单击/双击图标恢复窗口；关闭默认隐藏到托盘并首次气泡提示；托盘退出时逐个确认未保存文档）
 - **尚未实现**：富文本混排、LaTeX 公式渲染、Visio/draw.io 外部格式互通
 
 ## 自测
 
 ```bash
-./build/FlowGraph.app/Contents/MacOS/FlowGraph --selftest   # 99 项交互自测
-./build/FlowGraph.app/Contents/MacOS/FlowGraph --demo --screenshot /tmp/fg.png
+# 以 vcpkg 预设为例；官方 Qt 预设把路径换成 build/macos-clang-ninja/Release/...
+./build/macos-clang-vcpkg/Release/FlowGraph.app/Contents/MacOS/FlowGraph --selftest   # 99 项交互自测
+./build/macos-clang-vcpkg/Release/FlowGraph.app/Contents/MacOS/FlowGraph --demo --screenshot /tmp/fg.png
 ```

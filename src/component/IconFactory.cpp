@@ -1,22 +1,35 @@
 #include "IconFactory.h"
 
 #include <QFont>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QScreen>
 
+#include <cmath>
 #include <functional>
 
 namespace icons {
 
 namespace {
 
-constexpr qreal kDpr = 2.0;
+// 按主屏实际 DPR 生成位图图标，避免 125%/150% 缩放屏二次缩放发虚；100% 屏用 2x 超采样
+qreal iconDpr()
+{
+    if (const QScreen *screen = QGuiApplication::primaryScreen()) {
+        const qreal dpr = screen->devicePixelRatio();
+        if (dpr > 1.0)
+            return dpr;
+    }
+    return 2.0;
+}
 
 QPixmap make(int logicalSize, const std::function<void(QPainter &, qreal)> &fn)
 {
-    QPixmap pm(int(logicalSize * kDpr), int(logicalSize * kDpr));
-    pm.setDevicePixelRatio(kDpr);
+    const qreal dpr = iconDpr();
+    QPixmap pm(int(std::round(logicalSize * dpr)), int(std::round(logicalSize * dpr)));
+    pm.setDevicePixelRatio(dpr);
     pm.fill(Qt::transparent);
 
     QPainter p(&pm);

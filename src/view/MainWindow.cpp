@@ -1,16 +1,19 @@
 #include "MainWindow.h"
 
-#include "Canvas.h"
-#include "CanvasBoard.h"
-#include "Card.h"
-#include "ColorPickerDialog.h"
-#include "IconButton.h"
-#include "IconFactory.h"
-#include "NavTabBar.h"
-#include "PropertyPanel.h"
-#include "RibbonPanel.h"
-#include "SearchBox.h"
-#include "ShapePalette.h"
+#include "HomePage.h"
+#include "component/CanvasBoard.h"
+#include "component/Card.h"
+#include "component/ColorPickerDialog.h"
+#include "component/ContextMenu.h"
+#include "component/DocumentTabBar.h"
+#include "component/IconButton.h"
+#include "component/IconFactory.h"
+#include "component/NavTabBar.h"
+#include "component/RibbonPanel.h"
+#include "component/SearchBox.h"
+#include "component/ShapePalette.h"
+#include "ui/Canvas.h"
+#include "ui/PropertyPanel.h"
 #include "core/Document.h"
 #include "core/Page.h"
 #include "core/ShapeItem.h"
@@ -47,8 +50,10 @@
 #include <QPushButton>
 #include <QPropertyAnimation>
 #include <QShortcut>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QGuiApplication>
 #include <QVariantAnimation>
 #include <QEasingCurve>
 #include <QSettings>
@@ -58,6 +63,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QSystemTrayIcon>
 #include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
@@ -68,12 +74,11 @@
 
 namespace {
 
-constexpr int kContentRightMargin = 12;
-constexpr int kPropertyCardWidth = 288;
+constexpr int kPropertyCardWidth = 240;
 
 const char *kStyleSheet = R"(
 QWidget#Root { background: #EEEEEE; }
-QWidget#TopArea { background: #EEEEEE; }
+QWidget#TopArea { background: #FFFFFF; }
 QWidget#ContentArea { background: #EEEEEE; }
 QWidget#RibbonHolder { background: transparent; }
 QWidget#SidebarBody { background: transparent; }
@@ -102,37 +107,69 @@ QPushButton#MoreShapes { background: #3668D8; color: #FFFFFF; border: none; bord
                          padding: 7px 12px; font-size: 13px; }
 QPushButton#MoreShapes:hover { background: #2C57BE; }
 
-QTabBar#PageTabs::tab { background: transparent; padding: 3px 14px; margin-right: 2px;
-                        border: 1px solid transparent; border-radius: 6px; color: #4E5969; }
-QTabBar#PageTabs::tab:selected { background: #FFFFFF; border-color: #E5E6EB; color: #1F2329; }
+QTabBar#PageTabs::tab { background: transparent; padding: 2px 10px; margin: 1px 1px;
+                        border: 1px solid transparent; border-radius: 6px; color: #4E5969;
+                        font-size: 12px; }
+QTabBar#PageTabs::tab:selected { background: #EAF0FF; border-color: #D6E2FF; color: #3668D8;
+                                 font-weight: 600; }
+QTabBar#PageTabs::tab:hover:!selected { background: #F2F3F5; color: #1F2329; }
 QToolButton#AddPageButton { border: none; background: transparent; color: #4E5969;
-                            font-size: 16px; border-radius: 4px; }
-QToolButton#AddPageButton:hover { background: #E2E3E5; }
+                            font-size: 15px; border-radius: 5px; }
+QToolButton#AddPageButton:hover { background: #E2E3E5; color: #3668D8; }
 
-QStatusBar { background: #FFFFFF; border-top: 1px solid #E9EBF0; }
+QWidget#DocumentTabBar { background: transparent; }
+QWidget#MacTabBarRow { background: #EDEFF2; border-bottom: none; }
+QTabBar#DocTabs { background: transparent; }
+QTabBar#DocTabs::tab { background: transparent; border: none; border-radius: 8px 8px 0 0;
+                       padding: 3px 10px 3px 12px; margin: 4px 2px 0 2px; color: #4E5969;
+                       min-width: 60px; }
+QTabBar#DocTabs::tab:hover:!selected { background: #F4F5F7; color: #1F2329; }
+QTabBar#DocTabs::tab:selected { background: #FFFFFF; color: #1F2329; font-weight: 600; }
+QToolButton#DocTabAddButton { border: none; background: transparent; color: #4E5969;
+                              font-size: 16px; border-radius: 5px; }
+QToolButton#DocTabAddButton:hover { background: #E2E3E5; color: #3668D8; }
+QToolButton#DocTabCloseButton { border: none; background: transparent; color: #86909C;
+                                font-size: 13px; border-radius: 4px; padding: 0; }
+QToolButton#DocTabCloseButton:hover { background: #E2E3E5; color: #1F2329; }
+
+QStatusBar { background: #FFFFFF; border-top: 1px solid #E9EBF0; min-height: 30px; }
 QStatusBar::item { border: none; }
 QToolButton#ZoomButton { border: none; background: transparent; color: #4E5969;
                          border-radius: 4px; padding: 0 6px; }
-QToolButton#ZoomButton:hover { background: #F2F3F5; }
+QToolButton#ZoomButton:hover { background: #F2F3F5; color: #3668D8; }
 QSlider::groove:horizontal { height: 4px; background: #E5E6EB; border-radius: 2px; }
 QSlider::sub-page:horizontal { height: 4px; background: #3668D8; border-radius: 2px; }
 QSlider::add-page:horizontal { height: 4px; background: #E5E6EB; border-radius: 2px; }
 QSlider::handle:horizontal { width: 12px; height: 12px; margin: -4px 0;
                              border-radius: 6px; background: #FFFFFF;
                              border: 1px solid #C9CDD4; }
-QSlider::handle:horizontal:hover { border-color: #3668D8; }
+QSlider::handle:horizontal:hover { border-color: #3668D8; background: #EAF0FF; }
+QSlider::handle:horizontal:pressed { border-color: #3668D8; background: #3668D8; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }
+QScrollBar::handle:vertical { background: #C9CDD4; border-radius: 3px; min-height: 28px;
+                              margin: 0 1px; }
+QScrollBar::handle:vertical:hover { background: #A9B0BA; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 1px 2px; }
+QScrollBar::handle:horizontal { background: #C9CDD4; border-radius: 3px; min-width: 28px;
+                                margin: 1px 0; }
+QScrollBar::handle:horizontal:hover { background: #A9B0BA; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; background: transparent;
+                                             border: none; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QAbstractScrollArea::corner { background: transparent; }
 QDockWidget { color: #1F2329; }
 QDockWidget::title { background: #FFFFFF; padding: 6px 10px; border-bottom: 1px solid #E9EBF0; }
 )";
 
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(QWidget *parent, bool startWithHome)
     : FramelessWindow(parent)
 {
     setWindowTitle(QStringLiteral("未命名 - 流程图"));
-    resize(1440, 900);
-    setMinimumSize(1024, 700);
+    resize(900, 620);
+    setMinimumSize(800, 560);
 
     auto *root = new QWidget(this);
     root->setObjectName(QStringLiteral("Root"));
@@ -140,44 +177,55 @@ MainWindow::MainWindow(QWidget *parent)
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
-    rootLayout->addWidget(buildTopArea());
+    setupDocumentTabs();
+#ifdef Q_OS_WIN
+    m_topArea = buildTopArea();
+    rootLayout->addWidget(m_topArea);
+#else
+    if (m_docTabs) {
+        auto *tabRow = new QWidget(root);
+        tabRow->setObjectName(QStringLiteral("MacTabBarRow"));
+        tabRow->setAttribute(Qt::WA_StyledBackground, true);
+        tabRow->setFixedHeight(36);
+        auto *tabRowLayout = new QHBoxLayout(tabRow);
+        tabRowLayout->setContentsMargins(0, 0, 0, 0);
+        tabRowLayout->setSpacing(0);
+        tabRowLayout->addWidget(m_docTabs, 1);
+        rootLayout->addWidget(tabRow);
+    }
+    m_topArea = buildTopArea();
+    rootLayout->addWidget(m_topArea);
+#endif
 
     auto *content = new QWidget(root);
     content->setObjectName(QStringLiteral("ContentArea"));
-    auto *contentOuter = new QHBoxLayout(content);
-    contentOuter->setContentsMargins(0, 0, 0, 0);
-    contentOuter->setSpacing(0);
-
-    // 左侧主体：图形库 + 画布（画布右缘距内容区右边框固定 12px）
-    auto *leftPanel = new QWidget(content);
-    auto *grid = new QGridLayout(leftPanel);
-    // UX-11：画板左贴图形库（列间距 0）、底贴状态栏（底边距 0）、上距工具栏约 8px
+    // UX-21：三列网格（图形库 | 画布列 | 属性抽屉）；工具栏跨三列，宽度不随抽屉开合变化
+    auto *grid = new QGridLayout(content);
     grid->setContentsMargins(12, 0, 12, 0);
     grid->setHorizontalSpacing(0);
     grid->setVerticalSpacing(2);
 
-    // 工具栏与左侧图形库列、画布列同属一个网格：可见卡片左右边缘天然对齐
-    QWidget *ribbonHolder = buildRibbonHolder(leftPanel);
+    QWidget *ribbonHolder = buildRibbonHolder(content);
     m_ribbonHolder = ribbonHolder;
     QWidget *sidebar = buildSidebar();
+    m_sidebar = sidebar;
     QWidget *canvasColumn = buildCanvasArea();
     m_canvasColumn = canvasColumn;
-    grid->addWidget(ribbonHolder, 0, 0, 1, 2);
-    grid->addWidget(sidebar, 1, 0);
-    grid->addWidget(canvasColumn, 1, 1);
-    grid->setColumnStretch(1, 1);
-    grid->setRowStretch(1, 1);
-    m_contentGrid = grid;
-    contentOuter->addWidget(leftPanel, 1);
 
-    // 右侧属性抽屉：宽度 0 时不占位，展开时向左挤压画布
     m_propertyDrawer = new QWidget(content);
     m_propertyDrawer->setObjectName(QStringLiteral("PropertyDrawer"));
     m_propertyDrawer->setFixedWidth(0);
     m_propertyDrawer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     m_propertyDrawer->hide();
     m_propertyDrawer->installEventFilter(this);
-    contentOuter->addWidget(m_propertyDrawer, 0);
+
+    grid->addWidget(ribbonHolder, 0, 0, 1, 3);
+    grid->addWidget(sidebar, 1, 0);
+    grid->addWidget(canvasColumn, 1, 1);
+    grid->addWidget(m_propertyDrawer, 1, 2);
+    grid->setColumnStretch(1, 1);
+    grid->setRowStretch(1, 1);
+    m_contentGrid = grid;
 
     rootLayout->addWidget(content, 1);
 
@@ -188,12 +236,15 @@ MainWindow::MainWindow(QWidget *parent)
     applyStyle();
 
     updateWindowTitle();
-    m_canvas->setFocus();
 
     new QShortcut(QKeySequence::New, this, this, &MainWindow::newDocument);
     new QShortcut(QKeySequence::Open, this, this, &MainWindow::openDocument);
     new QShortcut(QKeySequence::Save, this, this, &MainWindow::saveDocument);
     new QShortcut(QKeySequence::SaveAs, this, this, &MainWindow::saveDocumentAs);
+    new QShortcut(QKeySequence(QStringLiteral("Ctrl+W")), this, [this] {
+        if (m_activeTab >= 0)
+            closeTabAt(m_activeTab);
+    });
     auto *toolbarShortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+T")), this);
     connect(toolbarShortcut, &QShortcut::activated, this, [this] {
         if (m_ribbonHolder)
@@ -204,8 +255,56 @@ MainWindow::MainWindow(QWidget *parent)
 
     QSettings settings;
     const QByteArray geometry = settings.value(QStringLiteral("windowGeometry")).toByteArray();
-    if (!geometry.isEmpty())
-        restoreGeometry(geometry);
+    const bool restored = !geometry.isEmpty() && restoreGeometry(geometry);
+
+    constexpr int kMaxDefaultWindowWidth = 960;
+    constexpr int kMaxDefaultWindowHeight = 700;
+    constexpr double kDefaultWidthRatio = 0.70;
+    constexpr double kDefaultHeightRatio = 0.80;
+    constexpr int kMinWindowWidth = 800;
+    constexpr int kMinWindowHeight = 560;
+
+    QScreen *targetScreen = nullptr;
+    if (restored)
+        targetScreen = QGuiApplication::screenAt(frameGeometry().center());
+    if (!targetScreen)
+        targetScreen = QGuiApplication::primaryScreen();
+
+    if (targetScreen) {
+        const QRect avail = targetScreen->availableGeometry();
+        const int minW = qMin(kMinWindowWidth, avail.width());
+        const int minH = qMin(kMinWindowHeight, avail.height());
+        setMinimumSize(minW, minH);
+        if (!restored) {
+            const int preferredW = int(std::lround(avail.width() * kDefaultWidthRatio));
+            const int preferredH = int(std::lround(avail.height() * kDefaultHeightRatio));
+            const int w = qMax(minW, qMin(kMaxDefaultWindowWidth, preferredW));
+            const int h = qMax(minH, qMin(kMaxDefaultWindowHeight, preferredH));
+            resize(w, h);
+            move(avail.x() + (avail.width() - w) / 2,
+                 avail.y() + (avail.height() - h) / 2);
+        } else if (!isMaximized() && !isFullScreen()) {
+            // 兼容旧版本保存的超出屏幕/屏幕外的窗口位置（按窗口实际所在屏校验）
+            QRect frame = frameGeometry();
+            if (frame.width() > avail.width() || frame.height() > avail.height()) {
+                resize(qMin(frame.width(), avail.width()),
+                       qMin(frame.height(), avail.height()));
+                frame = frameGeometry();
+            }
+            int newX = frame.x();
+            int newY = frame.y();
+            if (frame.right() > avail.right())
+                newX -= frame.right() - avail.right();
+            if (frame.bottom() > avail.bottom())
+                newY -= frame.bottom() - avail.bottom();
+            if (newX < avail.left())
+                newX = avail.left();
+            if (newY < avail.top())
+                newY = avail.top();
+            if (newX != frame.x() || newY != frame.y())
+                move(newX, newY);
+        }
+    }
     setRibbonVisible(settings.value(QStringLiteral("ribbonVisible"), true).toBool(), false);
 
     // 自动保存（每 60 秒检查脏标记）
@@ -216,7 +315,11 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_autosaveTimer, &QTimer::timeout, this, &MainWindow::doAutosave);
     m_autosaveTimer->start();
 
-    connect(m_canvas, &Canvas::selectionChanged, this, &MainWindow::updatePropertyControlStates);
+#ifdef Q_OS_WIN
+    setupSystemTray();
+#endif
+    if (startWithHome)
+        showHomeTab();
 }
 
 void MainWindow::loadDemoContent()
@@ -260,7 +363,7 @@ QWidget *MainWindow::buildTopArea()
     auto *top = new QWidget(this);
     top->setObjectName(QStringLiteral("TopArea"));
     auto *layout = new QVBoxLayout(top);
-    layout->setContentsMargins(0, 6, 0, 0);
+    layout->setContentsMargins(0, 4, 0, 0);
     layout->setSpacing(0);
 
     m_ribbonTabs = new NavTabBar(top);
@@ -277,7 +380,7 @@ QWidget *MainWindow::buildTopArea()
 
     // 始终可见的工具栏开关：即使工具栏被隐藏，也能从这里重新唤出
     m_topToolbarButton = new IconButton(tabRow);
-    m_topToolbarButton->setIconPixmap(icons::glyph(QStringLiteral("grid"), 16));
+    m_topToolbarButton->setIconName(QStringLiteral("grid"), 15);
     m_topToolbarButton->setToolTip(QStringLiteral("显示/隐藏工具栏 (Ctrl+Shift+T)"));
     m_topToolbarButton->setCheckable(true);
     m_topToolbarButton->setChecked(true);
@@ -286,7 +389,7 @@ QWidget *MainWindow::buildTopArea()
     });
     tabLayout->addWidget(m_topToolbarButton);
     layout->addWidget(tabRow);
-    layout->addSpacing(4);
+    layout->addSpacing(2);
 
     return top;
 }
@@ -295,7 +398,7 @@ QWidget *MainWindow::buildRibbonHolder(QWidget *parent)
 {
     auto *holder = new QWidget(parent);
     holder->setObjectName(QStringLiteral("RibbonHolder"));
-    holder->setFixedHeight(64);
+    holder->setFixedHeight(46);
     auto *holderLayout = new QHBoxLayout(holder);
     holderLayout->setContentsMargins(0, 0, 0, 0);
     holderLayout->setSpacing(0);
@@ -308,7 +411,7 @@ QWidget *MainWindow::buildRibbonHolder(QWidget *parent)
     m_ribbonPages << startPage << arrangePage << pagePage;
     for (QWidget *page : m_ribbonPages) {
         page->setMinimumWidth(page->sizeHint().width());
-        page->setFixedHeight(64);
+        page->setFixedHeight(46);
         page->hide();
     }
 
@@ -325,7 +428,7 @@ QWidget *MainWindow::buildRibbonHolder(QWidget *parent)
     auto makeArrow = [this, holder](const QString &text, bool left) {
         auto *arrow = new QToolButton(holder);
         arrow->setText(text);
-        arrow->setFixedSize(20, 30);
+        arrow->setFixedSize(18, 26);
         arrow->setCursor(Qt::PointingHandCursor);
         arrow->setFocusPolicy(Qt::NoFocus);
         arrow->setStyleSheet(QStringLiteral(
@@ -379,7 +482,7 @@ QWidget *MainWindow::buildRibbonHolder(QWidget *parent)
 QWidget *MainWindow::buildRibbonStart()
 {
     auto *panel = new RibbonPanel;
-    panel->setFixedHeight(64);
+    panel->setFixedHeight(46);
 
     IconButton *newButton = iconButton(QStringLiteral("new"), QStringLiteral("新建 (Ctrl+N)"));
     IconButton *openButton = iconButton(QStringLiteral("open"), QStringLiteral("打开 (Ctrl+O)"));
@@ -452,25 +555,12 @@ QWidget *MainWindow::buildRibbonStart()
     sizeCombo->setCurrentIndex(3);
     panel->addWidget(sizeCombo);
 
-    QFont boldFont = font();
-    boldFont.setPixelSize(14);
-    boldFont.setBold(true);
-
-    QFont italicFont = font();
-    italicFont.setPixelSize(14);
-    italicFont.setFamily(QStringLiteral("Georgia"));
-    italicFont.setItalic(true);
-
-    QFont underlineFont = font();
-    underlineFont.setPixelSize(14);
-    underlineFont.setUnderline(true);
-
-    m_boldButton = labelButton(QStringLiteral("B"), QStringLiteral("加粗"), true);
-    m_boldButton->setLabelFont(boldFont);
-    m_italicButton = labelButton(QStringLiteral("I"), QStringLiteral("斜体"), true);
-    m_italicButton->setLabelFont(italicFont);
-    m_underlineButton = labelButton(QStringLiteral("U"), QStringLiteral("下划线"), true);
-    m_underlineButton->setLabelFont(underlineFont);
+    m_boldButton = iconButton(QStringLiteral("bold"), QStringLiteral("加粗"));
+    m_boldButton->setCheckable(true);
+    m_italicButton = iconButton(QStringLiteral("italic"), QStringLiteral("斜体"));
+    m_italicButton->setCheckable(true);
+    m_underlineButton = iconButton(QStringLiteral("underline"), QStringLiteral("下划线"));
+    m_underlineButton->setCheckable(true);
     panel->addWidget(m_boldButton);
     panel->addWidget(m_italicButton);
     panel->addWidget(m_underlineButton);
@@ -618,7 +708,7 @@ QWidget *MainWindow::buildRibbonStart()
     connect(beautify, &IconButton::clicked, this, [this] {
         if (!m_canvas)
             return;
-        QMenu menu(this);
+        ContextMenu menu(this);
         QAction *simple = menu.addAction(QStringLiteral("简约"));
         QAction *business = menu.addAction(QStringLiteral("商务"));
         QAction *handmade = menu.addAction(QStringLiteral("手绘"));
@@ -638,7 +728,7 @@ QWidget *MainWindow::buildRibbonStart()
 QWidget *MainWindow::buildRibbonArrange()
 {
     auto *panel = new RibbonPanel;
-    panel->setFixedHeight(64);
+    panel->setFixedHeight(46);
 
     auto addAction = [this, panel](const QString &icon, const QString &text,
                                    void (Canvas::*slot)()) {
@@ -730,7 +820,7 @@ QWidget *MainWindow::buildRibbonArrange()
 QWidget *MainWindow::buildRibbonPage()
 {
     auto *panel = new RibbonPanel;
-    panel->setFixedHeight(64);
+    panel->setFixedHeight(46);
 
     m_pageSizeCombo = makeCombo(94);
     m_pageSizeCombo->addItem(QStringLiteral("自定义"), QVariant());
@@ -770,7 +860,7 @@ QWidget *MainWindow::buildRibbonPage()
         if (!m_canvas)
             return;
         const int current = m_canvas->currentPage();
-        QMenu menu(this);
+        ContextMenu menu(this);
         QAction *rename = menu.addAction(QStringLiteral("重命名页面…"));
         QAction *duplicate = menu.addAction(QStringLiteral("复制页面"));
         QAction *moveLeft = menu.addAction(QStringLiteral("左移"));
@@ -881,6 +971,7 @@ QWidget *MainWindow::buildSidebar()
     auto *card = new Card(this);
     card->setFillColor(QColor(0xF5, 0xF5, 0xF5));
     card->setBorderVisible(false);
+    card->setRadius(6);
     card->setFixedWidth(224);
 
     auto *layout = new QVBoxLayout(card);
@@ -1091,113 +1182,8 @@ QWidget *MainWindow::buildCanvasArea()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    m_canvas = new Canvas(board);
-    layout->addWidget(m_canvas, 1);
-
-    auto *tabsRow = new QWidget(board);
-    tabsRow->setFixedHeight(38);
-    auto *tabsLayout = new QHBoxLayout(tabsRow);
-    tabsLayout->setContentsMargins(12, 4, 12, 8);
-    m_pageTabs = new QTabBar(tabsRow);
-    m_pageTabs->setObjectName(QStringLiteral("PageTabs"));
-    m_pageTabs->setDrawBase(false);
-    m_pageTabs->setExpanding(false);
-    tabsLayout->addWidget(m_pageTabs);
-
-    auto *addPageButton = new QToolButton(tabsRow);
-    addPageButton->setObjectName(QStringLiteral("AddPageButton"));
-    addPageButton->setText(QStringLiteral("+"));
-    addPageButton->setToolTip(QStringLiteral("新建页面"));
-    addPageButton->setCursor(Qt::PointingHandCursor);
-    addPageButton->setFixedSize(22, 22);
-    tabsLayout->addWidget(addPageButton);
-    tabsLayout->addStretch(1);
-    layout->addWidget(tabsRow);
-
-    connect(addPageButton, &QToolButton::clicked, this, [this] {
-        if (m_canvas)
-            m_canvas->addPage();
-    });
-    connect(m_pageTabs, &QTabBar::currentChanged, this, [this](int index) {
-        if (m_canvas && index >= 0 && index != m_canvas->currentPage())
-            m_canvas->setCurrentPage(index);
-    });
-    connect(m_pageTabs, &QTabBar::tabBarDoubleClicked, this,
-            [this](int index) { renamePageAt(index); });
-    m_pageTabs->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_pageTabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        if (!m_canvas)
-            return;
-        const int tab = m_pageTabs->tabAt(pos);
-        QMenu menu(this);
-        QAction *add = menu.addAction(QStringLiteral("新建页面"));
-        QAction *rename = nullptr;
-        QAction *duplicate = nullptr;
-        QAction *moveLeft = nullptr;
-        QAction *moveRight = nullptr;
-        QAction *remove = nullptr;
-        if (tab >= 0) {
-            menu.addSeparator();
-            rename = menu.addAction(QStringLiteral("重命名…"));
-            duplicate = menu.addAction(QStringLiteral("复制页面"));
-            moveLeft = menu.addAction(QStringLiteral("左移"));
-            moveLeft->setEnabled(tab > 0);
-            moveRight = menu.addAction(QStringLiteral("右移"));
-            moveRight->setEnabled(tab < m_canvas->pageCount() - 1);
-            remove = menu.addAction(QStringLiteral("删除页面"));
-            remove->setEnabled(m_canvas->pageCount() > 1);
-        }
-        QAction *chosen = menu.exec(m_pageTabs->mapToGlobal(pos));
-        if (!chosen)
-            return;
-        if (chosen == add)
-            m_canvas->addPage();
-        else if (chosen == rename)
-            renamePageAt(tab);
-        else if (chosen == duplicate) {
-            m_canvas->setCurrentPage(tab);
-            m_canvas->duplicateCurrentPage();
-        } else if (chosen == moveLeft)
-            m_canvas->movePage(tab, tab - 1);
-        else if (chosen == moveRight)
-            m_canvas->movePage(tab, tab + 1);
-        else if (chosen == remove)
-            m_canvas->removePage(tab);
-    });
-
-    connect(m_canvas, &Canvas::pagesChanged, this, &MainWindow::refreshPageTabs);
-    connect(m_canvas, &Canvas::currentPageChanged, this, &MainWindow::syncCurrentPageTab);
-    connect(m_canvas, &Canvas::zoomChanged, this, &MainWindow::syncZoomUi);
-    connect(m_canvas, &Canvas::notification, this, [this](const QString &message) {
-        showTodo(message);
-    });
-    connect(m_canvas, &Canvas::itemCountChanged, this, [this](int count) {
-        if (m_statShapes)
-            m_statShapes->setText(QStringLiteral("图形数: %1").arg(count));
-    });
-    connect(m_canvas, &Canvas::modifiedChanged, this, [this](bool) { updateWindowTitle(); });
-    connect(m_canvas, &Canvas::filePathChanged, this, [this](const QString &) {
-        updateWindowTitle();
-    });
-    connect(m_canvas, &Canvas::undoAvailable, this, [this](bool available) {
-        if (m_undoButton)
-            m_undoButton->setEnabled(available);
-    });
-    connect(m_canvas, &Canvas::redoAvailable, this, [this](bool available) {
-        if (m_redoButton)
-            m_redoButton->setEnabled(available);
-    });
-    connect(m_canvas, &Canvas::textCountChanged, this, [this](int count) {
-        if (m_statChars)
-            m_statChars->setText(QStringLiteral("字数: %1").arg(count));
-    });
-    connect(m_canvas, &Canvas::selectionChanged, this, [this](int count) {
-        syncTextUi();
-        if (count > 0)
-            showTodo(QStringLiteral("已选中 %1 个图元").arg(count));
-    });
-
-    refreshPageTabs();
+    m_canvasStack = new QStackedWidget(board);
+    layout->addWidget(m_canvasStack, 1);
 
     // 画布右上角竖向悬浮工具条（属性 / 网格 / 适应窗口），固定在画板右上角
     m_canvasColumn = column;
@@ -1212,9 +1198,9 @@ QWidget *MainWindow::buildRail(QWidget *parent)
 {
     auto *card = new Card(parent);
     card->setFillColor(QColor(0xFF, 0xFF, 0xFF));
-    card->setRadius(9);
+    card->setRadius(6);
     // 宽度刚好包住一列按钮，高度刚好包住 3 个按钮，不再垂直拉伸
-    card->setFixedSize(38, 102);
+    card->setFixedSize(36, 96);
 
     auto *layout = new QVBoxLayout(card);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -1252,7 +1238,7 @@ void MainWindow::positionFloatingTools()
     const int x = std::max(0, m_canvasColumn->width() - m_floatingTools->width() - margin);
     m_floatingTools->move(x, margin);
     m_floatingTools->raise();
-    m_floatingTools->show();
+    m_floatingTools->setVisible(m_canvas != nullptr);
 }
 
 void MainWindow::updateRibbonArrows()
@@ -1320,8 +1306,9 @@ void MainWindow::buildPropertyDock()
 {
     // 属性面板作为右侧抽屉内容的固定宽卡片，由 m_propertyDrawer 裁剪滑出
     auto *card = new Card(m_propertyDrawer ? m_propertyDrawer : this);
-    card->setFillColor(QColor(0xFF, 0xFF, 0xFF));
-    card->setFixedWidth(288);
+    card->setFillColor(QColor(0xF5, 0xF5, 0xF5));
+    card->setRadius(6);
+    card->setFixedWidth(kPropertyCardWidth);
     auto *layout = new QVBoxLayout(card);
     layout->setContentsMargins(0, 4, 0, 4);
     layout->setSpacing(0);
@@ -1374,9 +1361,8 @@ void MainWindow::positionDrawerCard()
         return;
     const int drawerW = m_propertyDrawer->width();
     const int cardH = std::max(0, m_propertyDrawer->height());
-    // 卡片固定 288 宽并贴住抽屉右侧（距内容区右边框 12px），展开时从右侧滑出
-    m_propertyPanelCard->setGeometry(drawerW - kContentRightMargin - kPropertyCardWidth, 0,
-                                     kPropertyCardWidth, cardH);
+    // 卡片固定 288 宽并贴住抽屉右缘（内容区网格右侧外边距 12px 提供窗口边距）
+    m_propertyPanelCard->setGeometry(drawerW - kPropertyCardWidth, 0, kPropertyCardWidth, cardH);
     m_propertyPanelCard->show();
 }
 
@@ -1384,7 +1370,7 @@ void MainWindow::setPropertyDrawerOpen(bool open, bool animate)
 {
     if (!m_propertyDrawer)
         return;
-    const int target = open ? (kPropertyCardWidth + kContentRightMargin) : 0;
+    const int target = open ? kPropertyCardWidth : 0;
     if (m_drawerAnim)
         m_drawerAnim->stop();
     if (!animate) {
@@ -1420,6 +1406,88 @@ void MainWindow::setPropertyDrawerOpen(bool open, bool animate)
 
 void MainWindow::buildStatusBar()
 {
+    // 首页状态栏文案（UX-29）：仅首页激活时显示
+    m_homeStatusLabel = new QLabel(QStringLiteral("首页 · FlowGraph 1.1.0"), this);
+    m_homeStatusLabel->setObjectName(QStringLiteral("Stat"));
+    m_homeStatusLabel->hide();
+    statusBar()->addWidget(m_homeStatusLabel);
+
+    // 页面页签（UX-17）：位于状态栏左侧
+    m_statusPageTabs = new QWidget(this);
+    auto *pageTabsLayout = new QHBoxLayout(m_statusPageTabs);
+    pageTabsLayout->setContentsMargins(6, 0, 8, 0);
+    pageTabsLayout->setSpacing(4);
+
+    m_pageTabs = new QTabBar(m_statusPageTabs);
+    m_pageTabs->setObjectName(QStringLiteral("PageTabs"));
+    m_pageTabs->setDrawBase(false);
+    m_pageTabs->setExpanding(false);
+    m_pageTabs->setUsesScrollButtons(true);
+    m_pageTabs->setFocusPolicy(Qt::NoFocus);
+    m_pageTabs->setFixedHeight(24);
+    pageTabsLayout->addWidget(m_pageTabs);
+
+    auto *addPageButton = new QToolButton(m_statusPageTabs);
+    addPageButton->setObjectName(QStringLiteral("AddPageButton"));
+    addPageButton->setText(QStringLiteral("+"));
+    addPageButton->setToolTip(QStringLiteral("新建页面"));
+    addPageButton->setCursor(Qt::PointingHandCursor);
+    addPageButton->setFocusPolicy(Qt::NoFocus);
+    addPageButton->setFixedSize(20, 20);
+    pageTabsLayout->addWidget(addPageButton);
+    statusBar()->addWidget(m_statusPageTabs);
+
+    connect(addPageButton, &QToolButton::clicked, this, [this] {
+        if (m_canvas)
+            m_canvas->addPage();
+    });
+    connect(m_pageTabs, &QTabBar::currentChanged, this, [this](int index) {
+        if (m_canvas && index >= 0 && index != m_canvas->currentPage())
+            m_canvas->setCurrentPage(index);
+    });
+    connect(m_pageTabs, &QTabBar::tabBarDoubleClicked, this,
+            [this](int index) { renamePageAt(index); });
+    m_pageTabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_pageTabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        if (!m_canvas)
+            return;
+        const int tab = m_pageTabs->tabAt(pos);
+        ContextMenu menu(this);
+        QAction *add = menu.addAction(QStringLiteral("新建页面"));
+        QAction *rename = nullptr;
+        QAction *duplicate = nullptr;
+        QAction *moveLeft = nullptr;
+        QAction *moveRight = nullptr;
+        QAction *remove = nullptr;
+        if (tab >= 0) {
+            menu.addSeparator();
+            rename = menu.addAction(QStringLiteral("重命名…"));
+            duplicate = menu.addAction(QStringLiteral("复制页面"));
+            moveLeft = menu.addAction(QStringLiteral("左移"));
+            moveLeft->setEnabled(tab > 0);
+            moveRight = menu.addAction(QStringLiteral("右移"));
+            moveRight->setEnabled(tab < m_canvas->pageCount() - 1);
+            remove = menu.addAction(QStringLiteral("删除页面"));
+            remove->setEnabled(m_canvas->pageCount() > 1);
+        }
+        QAction *chosen = menu.exec(m_pageTabs->mapToGlobal(pos));
+        if (!chosen)
+            return;
+        if (chosen == add)
+            m_canvas->addPage();
+        else if (chosen == rename)
+            renamePageAt(tab);
+        else if (chosen == duplicate) {
+            m_canvas->setCurrentPage(tab);
+            m_canvas->duplicateCurrentPage();
+        } else if (chosen == moveLeft)
+            m_canvas->movePage(tab, tab - 1);
+        else if (chosen == moveRight)
+            m_canvas->movePage(tab, tab + 1);
+        else if (chosen == remove)
+            m_canvas->removePage(tab);
+    });
+
     m_statChars = new QLabel(QStringLiteral("字数: 0"), this);
     m_statChars->setObjectName(QStringLiteral("Stat"));
     m_statShapes = new QLabel(QStringLiteral("图形数: 0"), this);
@@ -1468,11 +1536,19 @@ void MainWindow::buildStatusBar()
     zoomLayout->addWidget(plus);
     zoomLayout->addWidget(m_zoomLabel);
     statusBar()->addPermanentWidget(zoomBox);
+    m_statusZoomBox = zoomBox;
 
-    connect(minus, &QToolButton::clicked, m_canvas, &Canvas::zoomOut);
-    connect(plus, &QToolButton::clicked, m_canvas, &Canvas::zoomIn);
+    connect(minus, &QToolButton::clicked, this, [this] {
+        if (m_canvas)
+            m_canvas->zoomOut();
+    });
+    connect(plus, &QToolButton::clicked, this, [this] {
+        if (m_canvas)
+            m_canvas->zoomIn();
+    });
     connect(m_zoomSlider, &QSlider::valueChanged, this, [this](int value) {
-        m_canvas->setZoom(value / 100.0, QPointF(m_canvas->viewport()->rect().center()));
+        if (m_canvas)
+            m_canvas->setZoom(value / 100.0, QPointF(m_canvas->viewport()->rect().center()));
     });
 }
 
@@ -1483,11 +1559,459 @@ void MainWindow::applyStyle()
     setStyleSheet(QString::fromUtf8(kStyleSheet));
 }
 
+// ---------------------------------------------------------------- 多文档标签（UX-18）
+
+void MainWindow::setupDocumentTabs()
+{
+    m_docTabs = new DocumentTabBar(this);
+    setTitleBarContent(m_docTabs);
+
+    connect(m_docTabs, &DocumentTabBar::currentChanged, this, [this](int index) {
+        if (index >= 0 && index < m_tabEntries.size() && index != m_activeTab)
+            activateTab(index);
+    });
+    connect(m_docTabs, &DocumentTabBar::addRequested, this, &MainWindow::newDocument);
+    connect(m_docTabs, &DocumentTabBar::closeRequested, this, [this](int index) {
+        closeTabAt(index);
+    });
+    connect(m_docTabs, &DocumentTabBar::tabMoveRequested, this, [this](int from, int to) {
+        if (from < 0 || to < 0 || from >= m_tabEntries.size() || to >= m_tabEntries.size())
+            return;
+        m_tabEntries.move(from, to);
+        if (m_activeTab == from)
+            m_activeTab = to;
+        else if (from < m_activeTab && to >= m_activeTab)
+            --m_activeTab;
+        else if (from > m_activeTab && to <= m_activeTab)
+            ++m_activeTab;
+    });
+    connect(m_docTabs, &DocumentTabBar::contextMenuRequested, this,
+            [this](int index, const QPoint &globalPos) {
+                showTabContextMenu(index, globalPos);
+            });
+}
+
+int MainWindow::indexOfCanvas(Canvas *canvas) const
+{
+    if (!canvas)
+        return -1;
+    for (int i = 0; i < m_tabEntries.size(); ++i) {
+        if (m_tabEntries.at(i).type == TabEntry::Type::Document
+            && m_tabEntries.at(i).canvas == canvas) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void MainWindow::updateTabLabel(Canvas *canvas)
+{
+    if (!canvas || !m_docTabs)
+        return;
+    const int index = indexOfCanvas(canvas);
+    if (index < 0)
+        return;
+    const QString path = canvas->filePath();
+    const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
+    const QString dirty = canvas->isModified() ? QStringLiteral(" •") : QString();
+    m_docTabs->setTabLabel(index, name + dirty, path.isEmpty() ? name : path);
+}
+
+void MainWindow::attachCanvas(Canvas *canvas)
+{
+    if (!canvas)
+        return;
+    connect(canvas, &Canvas::pagesChanged, this, [this, canvas] {
+        updateTabLabel(canvas);
+        if (canvas == m_canvas)
+            refreshPageTabs();
+    });
+    connect(canvas, &Canvas::currentPageChanged, this, [this, canvas](int index) {
+        if (canvas == m_canvas)
+            syncCurrentPageTab(index);
+    });
+    connect(canvas, &Canvas::zoomChanged, this, [this, canvas](double zoom) {
+        if (canvas == m_canvas)
+            syncZoomUi(zoom);
+    });
+    connect(canvas, &Canvas::notification, this, [this, canvas](const QString &message) {
+        if (canvas == m_canvas)
+            showTodo(message);
+    });
+    connect(canvas, &Canvas::itemCountChanged, this, [this, canvas](int count) {
+        if (canvas == m_canvas && m_statShapes)
+            m_statShapes->setText(QStringLiteral("图形数: %1").arg(count));
+    });
+    connect(canvas, &Canvas::modifiedChanged, this, [this, canvas](bool) {
+        updateTabLabel(canvas);
+        if (canvas == m_canvas)
+            updateWindowTitle();
+    });
+    connect(canvas, &Canvas::filePathChanged, this, [this, canvas](const QString &) {
+        updateTabLabel(canvas);
+        if (canvas == m_canvas)
+            updateWindowTitle();
+    });
+    connect(canvas, &Canvas::undoAvailable, this, [this, canvas](bool available) {
+        if (canvas == m_canvas && m_undoButton)
+            m_undoButton->setEnabled(available);
+    });
+    connect(canvas, &Canvas::redoAvailable, this, [this, canvas](bool available) {
+        if (canvas == m_canvas && m_redoButton)
+            m_redoButton->setEnabled(available);
+    });
+    connect(canvas, &Canvas::textCountChanged, this, [this, canvas](int count) {
+        if (canvas == m_canvas && m_statChars)
+            m_statChars->setText(QStringLiteral("字数: %1").arg(count));
+    });
+    connect(canvas, &Canvas::selectionChanged, this, [this, canvas](int count) {
+        if (canvas != m_canvas)
+            return;
+        updatePropertyControlStates(count);
+        syncTextUi();
+        if (count > 0)
+            showTodo(QStringLiteral("已选中 %1 个图元").arg(count));
+    });
+}
+
+Canvas *MainWindow::createDocumentTab(bool activate)
+{
+    if (!m_canvasStack || !m_docTabs)
+        return nullptr;
+    auto *canvas = new Canvas(m_canvasStack);
+    m_canvasStack->addWidget(canvas);
+    attachCanvas(canvas);
+
+    TabEntry entry;
+    entry.type = TabEntry::Type::Document;
+    entry.canvas = canvas;
+    entry.page = canvas;
+    const int index = m_tabEntries.size();
+    m_tabEntries.append(entry);
+    {
+        const QSignalBlocker blocker(m_docTabs);
+        m_docTabs->addTab(QStringLiteral("未命名"));
+    }
+    updateTabLabel(canvas);
+    if (activate)
+        activateTab(index);
+    return canvas;
+}
+
+void MainWindow::syncActiveTabUi()
+{
+    if (!m_canvas) {
+        if (m_statChars)
+            m_statChars->setText(QStringLiteral("字数: 0"));
+        if (m_statShapes)
+            m_statShapes->setText(QStringLiteral("图形数: 0"));
+        if (m_undoButton)
+            m_undoButton->setEnabled(false);
+        if (m_redoButton)
+            m_redoButton->setEnabled(false);
+        refreshPageTabs();
+        if (m_zoomSlider && m_zoomLabel) {
+            const QSignalBlocker blocker(m_zoomSlider);
+            m_zoomSlider->setValue(100);
+            m_zoomLabel->setText(QStringLiteral("100%"));
+        }
+        updatePropertyControlStates(0);
+        return;
+    }
+    if (m_statChars)
+        m_statChars->setText(QStringLiteral("字数: %1").arg(m_canvas->textCharCount()));
+    if (m_statShapes)
+        m_statShapes->setText(QStringLiteral("图形数: %1").arg(m_canvas->itemCount()));
+    if (m_undoButton)
+        m_undoButton->setEnabled(m_canvas->canUndo());
+    if (m_redoButton)
+        m_redoButton->setEnabled(m_canvas->canRedo());
+    refreshPageTabs();
+    syncZoomUi(m_canvas->zoom());
+    syncTextUi();
+    updatePropertyControlStates(m_canvas->selectionCount());
+}
+
+void MainWindow::activateTab(int index)
+{
+    if (index < 0 || index >= m_tabEntries.size())
+        return;
+    m_activeTab = index;
+    const TabEntry entry = m_tabEntries.at(index);
+    if (m_docTabs) {
+        const QSignalBlocker blocker(m_docTabs);
+        m_docTabs->setCurrentIndex(index);
+    }
+    const bool isHome = entry.type == TabEntry::Type::Home;
+    m_canvas = isHome ? nullptr : entry.canvas;
+    if (m_canvasStack && entry.page)
+        m_canvasStack->setCurrentWidget(entry.page);
+    if (m_propertyPanel)
+        m_propertyPanel->setCanvas(m_canvas);
+
+    if (isHome) {
+        if (m_propertyDrawer && !m_propertyDrawer->isHidden())
+            setPropertyDrawerOpen(false, false);
+        if (m_homePage)
+            m_homePage->refresh();
+    }
+
+    if (m_topArea)
+        m_topArea->setVisible(!isHome);
+    if (m_ribbonHolder) {
+        m_ribbonHolder->setEnabled(!isHome);
+        if (isHome)
+            m_ribbonHolder->hide();
+        else
+            setRibbonVisible(QSettings().value(QStringLiteral("ribbonVisible"), true).toBool(),
+                             false);
+    }
+    if (m_sidebar) {
+        m_sidebar->setVisible(!isHome);
+        m_sidebar->setEnabled(!isHome);
+    }
+    if (m_floatingTools)
+        m_floatingTools->setVisible(!isHome);
+    if (m_propertyButton)
+        m_propertyButton->setEnabled(!isHome);
+    if (m_statusPageTabs)
+        m_statusPageTabs->setVisible(!isHome);
+    if (m_statusZoomBox)
+        m_statusZoomBox->setVisible(!isHome);
+    if (m_statChars)
+        m_statChars->setVisible(!isHome);
+    if (m_statShapes)
+        m_statShapes->setVisible(!isHome);
+    if (m_homeStatusLabel)
+        m_homeStatusLabel->setVisible(isHome);
+
+    updateWindowTitle();
+    syncActiveTabUi();
+    if (m_canvas)
+        m_canvas->setFocus();
+    else if (m_homePage)
+        m_homePage->setFocus();
+}
+
+void MainWindow::showHomeTab()
+{
+    for (int i = 0; i < m_tabEntries.size(); ++i) {
+        if (m_tabEntries.at(i).type == TabEntry::Type::Home) {
+            activateTab(i);
+            return;
+        }
+    }
+    if (!m_homePage && m_canvasStack) {
+        m_homePage = new HomePage(m_canvasStack);
+        m_canvasStack->addWidget(m_homePage);
+        connect(m_homePage, &HomePage::newBlankRequested, this,
+                &MainWindow::applyNewBlankPreset);
+        connect(m_homePage, &HomePage::openRequested, this, &MainWindow::openDocument);
+        connect(m_homePage, &HomePage::recentRequested, this, [this](const QString &path) {
+            openFile(path);
+        });
+        connect(m_homePage, &HomePage::templateRequested, this, [this](int index) {
+            applyBuiltinTemplate(index);
+        });
+        connect(m_homePage, &HomePage::customTemplateRequested, this,
+                [this](const QString &path) { loadTemplateFileInNewTab(path); });
+    }
+    TabEntry entry;
+    entry.type = TabEntry::Type::Home;
+    entry.page = m_homePage;
+    m_tabEntries.prepend(entry);
+    if (m_docTabs) {
+        m_docTabs->insertTab(0, QStringLiteral("首页"));
+        m_docTabs->setTabClosable(0, false);
+    }
+    if (m_homePage)
+        m_homePage->refresh();
+    activateTab(0);
+}
+
+bool MainWindow::maybeSaveCanvas(Canvas *canvas)
+{
+    if (!canvas || !canvas->isModified())
+        return true;
+    const QString path = canvas->filePath();
+    const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
+    const auto choice = QMessageBox::warning(
+        this, QStringLiteral("未保存的修改"),
+        QStringLiteral("文档「%1」有未保存的修改，是否保存？").arg(name),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (choice == QMessageBox::Cancel)
+        return false;
+    if (choice == QMessageBox::Discard)
+        return true;
+    const int index = indexOfCanvas(canvas);
+    if (index >= 0 && index != m_activeTab)
+        activateTab(index);
+    return saveDocument();
+}
+
+void MainWindow::closeTabAt(int index)
+{
+    if (index < 0 || index >= m_tabEntries.size())
+        return;
+    const TabEntry entry = m_tabEntries.at(index);
+    if (entry.type == TabEntry::Type::Document) {
+        // 关闭前确认（保存时可能激活该标签，索引不变）
+        if (!maybeSaveCanvas(entry.canvas))
+            return;
+    }
+    {
+        const QSignalBlocker blocker(m_docTabs);
+        m_tabEntries.removeAt(index);
+        if (m_docTabs)
+            m_docTabs->removeTab(index);
+    }
+    if (entry.type == TabEntry::Type::Document && entry.canvas) {
+        if (entry.canvas == m_canvas) {
+            if (m_propertyPanel)
+                m_propertyPanel->setCanvas(nullptr);
+            m_canvas = nullptr;
+        }
+        if (m_canvasStack)
+            m_canvasStack->removeWidget(entry.canvas);
+        entry.canvas->deleteLater();
+    }
+    if (m_tabEntries.isEmpty()) {
+        m_activeTab = -1;
+        showHomeTab();
+        return;
+    }
+    if (m_activeTab > index) {
+        --m_activeTab;
+    } else if (m_activeTab == index || m_activeTab < 0) {
+        const int newIndex = std::min(index, int(m_tabEntries.size()) - 1);
+        m_activeTab = -1;
+        activateTab(newIndex);
+        return;
+    }
+    if (m_docTabs) {
+        const QSignalBlocker blocker(m_docTabs);
+        m_docTabs->setCurrentIndex(m_activeTab);
+    }
+    updateWindowTitle();
+}
+
+void MainWindow::closeOtherTabs(int index)
+{
+    if (index < 0 || index >= m_tabEntries.size())
+        return;
+    QWidget *keepPage = m_tabEntries.at(index).page;
+    for (int i = m_tabEntries.size() - 1; i >= 0; --i) {
+        if (m_tabEntries.at(i).page == keepPage)
+            continue;
+        const int before = m_tabEntries.size();
+        closeTabAt(i);
+        if (m_tabEntries.size() == before)
+            break;
+    }
+}
+
+void MainWindow::closeTabsToRight(int index)
+{
+    for (int i = m_tabEntries.size() - 1; i > index; --i) {
+        const int before = m_tabEntries.size();
+        closeTabAt(i);
+        if (m_tabEntries.size() == before)
+            break;
+    }
+}
+
+void MainWindow::closeSavedTabs()
+{
+    for (int i = m_tabEntries.size() - 1; i >= 0; --i) {
+        const TabEntry &entry = m_tabEntries.at(i);
+        if (entry.type == TabEntry::Type::Document && entry.canvas
+            && !entry.canvas->isModified()) {
+            closeTabAt(i);
+        }
+    }
+}
+
+void MainWindow::showTabContextMenu(int index, const QPoint &globalPos)
+{
+    ContextMenu menu(this);
+    QAction *close = menu.addAction(QStringLiteral("关闭"));
+    close->setEnabled(index >= 0);
+    QAction *closeOthers = menu.addAction(QStringLiteral("关闭其他"));
+    closeOthers->setEnabled(index >= 0 && m_tabEntries.size() > 1);
+    QAction *closeRight = menu.addAction(QStringLiteral("关闭右侧"));
+    closeRight->setEnabled(index >= 0 && index < m_tabEntries.size() - 1);
+    QAction *closeSaved = menu.addAction(QStringLiteral("关闭已保存"));
+    menu.addSeparator();
+    QAction *newTab = menu.addAction(QStringLiteral("新建标签"));
+    QAction *home = menu.addAction(QStringLiteral("首页"));
+
+    QAction *chosen = menu.exec(globalPos);
+    if (!chosen)
+        return;
+    if (chosen == close && index >= 0)
+        closeTabAt(index);
+    else if (chosen == closeOthers)
+        closeOtherTabs(index);
+    else if (chosen == closeRight)
+        closeTabsToRight(index);
+    else if (chosen == closeSaved)
+        closeSavedTabs();
+    else if (chosen == newTab)
+        newDocument();
+    else if (chosen == home)
+        showHomeTab();
+}
+
+void MainWindow::applyNewBlankPreset(const QString &preset)
+{
+    Canvas *canvas = createDocumentTab(true);
+    if (!canvas)
+        return;
+    QSizeF size(1123, 794);
+    if (preset == QStringLiteral("A4-portrait"))
+        size = QSizeF(794, 1123);
+    else if (preset == QStringLiteral("A3-landscape"))
+        size = QSizeF(1587, 1123);
+    canvas->resetPageSize(size);
+    canvas->fitToWindow();
+    updateTabLabel(canvas);
+}
+
+bool MainWindow::loadTemplateFileInNewTab(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, QStringLiteral("打开失败"),
+                             QStringLiteral("无法读取模板文件"));
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    Canvas *canvas = createDocumentTab(false);
+    if (!canvas)
+        return false;
+    QString error;
+    if (!doc.isObject() || !canvas->loadPageJson(doc.object(), &error)) {
+        QMessageBox::warning(this, QStringLiteral("打开失败"),
+                             error.isEmpty() ? QStringLiteral("模板文件损坏") : error);
+        const int idx = indexOfCanvas(canvas);
+        if (idx >= 0)
+            closeTabAt(idx);
+        return false;
+    }
+    canvas->clearFilePath();
+    updateTabLabel(canvas);
+    const int idx = indexOfCanvas(canvas);
+    if (idx >= 0)
+        activateTab(idx);
+    showTodo(QStringLiteral("已应用模板"));
+    return true;
+}
+
 IconButton *MainWindow::iconButton(const QString &iconName, const QString &tooltip,
                                    bool withText, const QString &text)
 {
     auto *button = new IconButton;
-    button->setIconPixmap(icons::glyph(iconName, 18));
+    button->setIconName(iconName, 16);
     button->setToolTip(tooltip);
     if (withText)
         button->setLabel(text);
@@ -1507,7 +2031,7 @@ QComboBox *MainWindow::makeCombo(int width)
 {
     auto *combo = new QComboBox;
     combo->setObjectName(QStringLiteral("RibbonCombo"));
-    combo->setFixedHeight(30);
+    combo->setFixedHeight(28);
     combo->setFixedWidth(width);
     combo->setCursor(Qt::PointingHandCursor);
     return combo;
@@ -1659,7 +2183,7 @@ void MainWindow::showRecentMenu()
 {
     QSettings settings;
     const QStringList files = settings.value(QStringLiteral("recentFiles")).toStringList();
-    QMenu menu(this);
+    ContextMenu menu(this);
     if (files.isEmpty()) {
         QAction *empty = menu.addAction(QStringLiteral("暂无最近打开的文件"));
         empty->setEnabled(false);
@@ -1667,20 +2191,12 @@ void MainWindow::showRecentMenu()
     for (const QString &path : files) {
         QAction *action = menu.addAction(QFileInfo(path).fileName() + QStringLiteral("  —  ") + path);
         connect(action, &QAction::triggered, this, [this, path] {
-            if (!maybeSave())
-                return;
             if (!QFile::exists(path)) {
                 QMessageBox::warning(this, QStringLiteral("打开失败"),
                                      QStringLiteral("文件不存在：%1").arg(path));
                 return;
             }
-            QString error;
-            if (!m_canvas->loadFromFile(path, &error)) {
-                QMessageBox::critical(this, QStringLiteral("打开失败"), error);
-                return;
-            }
-            addRecentFile(path);
-            updateWindowTitle();
+            openFile(path);
         });
     }
     menu.exec(QCursor::pos());
@@ -1688,7 +2204,7 @@ void MainWindow::showRecentMenu()
 
 void MainWindow::showTemplateMenu()
 {
-    QMenu menu(this);
+    ContextMenu menu(this);
     QAction *flow = menu.addAction(QStringLiteral("基本业务流程图"));
     QAction *approval = menu.addAction(QStringLiteral("审批流"));
     QAction *arch = menu.addAction(QStringLiteral("系统架构图"));
@@ -1718,24 +2234,7 @@ void MainWindow::showTemplateMenu()
     else if (chosen == arch)
         applyBuiltinTemplate(2);
     else if (customActions.contains(chosen)) {
-        if (!maybeSave())
-            return;
-        QFile file(customActions.value(chosen));
-        if (!file.open(QIODevice::ReadOnly)) {
-            QMessageBox::warning(this, QStringLiteral("打开失败"),
-                                 QStringLiteral("无法读取模板文件"));
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-        QString error;
-        if (!doc.isObject() || !m_canvas->loadPageJson(doc.object(), &error)) {
-            QMessageBox::warning(this, QStringLiteral("打开失败"),
-                                 error.isEmpty() ? QStringLiteral("模板文件损坏") : error);
-            return;
-        }
-        m_canvas->clearFilePath();
-        updateWindowTitle();
-        showTodo(QStringLiteral("已应用模板"));
+        loadTemplateFileInNewTab(customActions.value(chosen));
     } else if (chosen == saveTemplate) {
         if (!m_canvas)
             return;
@@ -1762,9 +2261,8 @@ void MainWindow::showTemplateMenu()
 
 void MainWindow::applyBuiltinTemplate(int index)
 {
-    if (!m_canvas || !maybeSave())
+    if (!createDocumentTab(true))
         return;
-    m_canvas->newDocument();
     auto add = [this](shapes::Kind kind, const QRectF &rect, const QString &text) {
         ShapeItem *item = m_canvas->addShape(kind, rect, false);
         if (!text.isEmpty())
@@ -1828,6 +2326,7 @@ void MainWindow::applyBuiltinTemplate(int index)
     m_canvas->refreshCounts();
     m_canvas->setModified(true);
     m_canvas->fitToWindow();
+    updateTabLabel(m_canvas);
     updateWindowTitle();
 }
 
@@ -1859,10 +2358,12 @@ void MainWindow::checkAutosaveRecovery()
         clearAutosave();
         return;
     }
+    Canvas *canvas = createDocumentTab(true);
     QString error;
-    if (m_canvas->loadFromFile(m_autosavePath, &error)) {
-        m_canvas->clearFilePath();
-        m_canvas->setModified(true);
+    if (canvas && canvas->loadFromFile(m_autosavePath, &error)) {
+        canvas->clearFilePath();
+        canvas->setModified(true);
+        updateTabLabel(canvas);
         updateWindowTitle();
         showTodo(QStringLiteral("已恢复自动保存的文档"));
     }
@@ -1871,7 +2372,8 @@ void MainWindow::checkAutosaveRecovery()
 
 void MainWindow::setGridVisible(bool on)
 {
-    m_canvas->setGridVisible(on);
+    if (m_canvas)
+        m_canvas->setGridVisible(on);
     if (m_ribbonGridButton && m_ribbonGridButton->isChecked() != on) {
         const QSignalBlocker blocker(m_ribbonGridButton);
         m_ribbonGridButton->setChecked(on);
@@ -1914,6 +2416,11 @@ void MainWindow::syncZoomUi(double zoom)
 
 void MainWindow::updateWindowTitle()
 {
+    if (m_activeTab >= 0 && m_activeTab < m_tabEntries.size()
+        && m_tabEntries.at(m_activeTab).type == TabEntry::Type::Home) {
+        setWindowTitle(QStringLiteral("首页 - 流程图"));
+        return;
+    }
     const QString path = m_canvas ? m_canvas->filePath() : QString();
     const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
     const QString dirty = (m_canvas && m_canvas->isModified()) ? QStringLiteral(" *") : QString();
@@ -1922,11 +2429,13 @@ void MainWindow::updateWindowTitle()
 
 void MainWindow::refreshPageTabs()
 {
-    if (!m_canvas || !m_pageTabs)
+    if (!m_pageTabs)
         return;
     const QSignalBlocker blocker(m_pageTabs);
     while (m_pageTabs->count() > 0)
         m_pageTabs->removeTab(0);
+    if (!m_canvas)
+        return;
     const QStringList names = m_canvas->pageNames();
     for (int i = 0; i < names.size(); ++i)
         m_pageTabs->addTab(QStringLiteral("%1. %2").arg(i + 1).arg(names.at(i)));
@@ -1957,17 +2466,16 @@ void MainWindow::renamePageAt(int index)
 
 void MainWindow::newDocument()
 {
-    if (!maybeSave())
-        return;
-    m_canvas->newDocument();
-    updateWindowTitle();
+    createDocumentTab(true);
+}
+
+void MainWindow::newBlankDocument()
+{
+    newDocument();
 }
 
 void MainWindow::openDocument()
 {
-    if (!maybeSave())
-        return;
-
     const QString path = QFileDialog::getOpenFileName(
         this, QStringLiteral("打开流程图"), QString(),
         QStringLiteral("流程图文件 (*.fg);;SVG 文件 (*.svg);;所有文件 (*)"));
@@ -1980,26 +2488,51 @@ bool MainWindow::openFile(const QString &path)
 {
     if (path.isEmpty())
         return false;
-    if (!maybeSave())
-        return false;
     return loadFileInternal(path);
 }
 
 bool MainWindow::loadFileInternal(const QString &path)
 {
-    if (!m_canvas || path.isEmpty())
+    return openFileInNewTab(path);
+}
+
+bool MainWindow::openFileInNewTab(const QString &path)
+{
+    if (path.isEmpty() || !m_canvasStack || !m_docTabs)
+        return false;
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    for (int i = 0; i < m_tabEntries.size(); ++i) {
+        const TabEntry &entry = m_tabEntries.at(i);
+        if (entry.type != TabEntry::Type::Document || !entry.canvas
+            || entry.canvas->filePath().isEmpty()) {
+            continue;
+        }
+        if (QFileInfo(entry.canvas->filePath()).absoluteFilePath().compare(
+                absolute, Qt::CaseInsensitive) == 0) {
+            activateTab(i);
+            return true;
+        }
+    }
+
+    const bool svg = path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive);
+    Canvas *canvas = createDocumentTab(false);
+    if (!canvas)
         return false;
     QString error;
-    const bool svg = path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive);
-    const bool ok = svg ? m_canvas->loadFromSvg(path, &error)
-                        : m_canvas->loadFromFile(path, &error);
+    const bool ok = svg ? canvas->loadFromSvg(path, &error) : canvas->loadFromFile(path, &error);
     if (!ok) {
         QMessageBox::critical(this, QStringLiteral("打开失败"), error);
+        const int idx = indexOfCanvas(canvas);
+        if (idx >= 0)
+            closeTabAt(idx);
         return false;
     }
     if (!svg)
         addRecentFile(path);
-    updateWindowTitle();
+    updateTabLabel(canvas);
+    const int idx = indexOfCanvas(canvas);
+    if (idx >= 0)
+        activateTab(idx);
     return true;
 }
 
@@ -2015,6 +2548,7 @@ bool MainWindow::saveDocument()
         QMessageBox::critical(this, QStringLiteral("保存失败"), error);
         return false;
     }
+    updateTabLabel(m_canvas);
     updateWindowTitle();
     return true;
 }
@@ -2040,6 +2574,7 @@ bool MainWindow::saveDocumentAs()
     }
     addRecentFile(path);
     clearAutosave();
+    updateTabLabel(m_canvas);
     updateWindowTitle();
     return true;
 }
@@ -2223,32 +2758,127 @@ void MainWindow::exportSvg()
 
 bool MainWindow::maybeSave()
 {
-    if (!m_canvas || !m_canvas->isModified())
-        return true;
-
-    const auto choice = QMessageBox::warning(
-        this, QStringLiteral("未保存的修改"),
-        QStringLiteral("当前文档有未保存的修改，是否保存？"),
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-
-    if (choice == QMessageBox::Cancel)
-        return false;
-    if (choice == QMessageBox::Discard)
-        return true;
-    return saveDocument();
+    return maybeSaveCanvas(m_canvas);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (maybeSave()) {
-        QSettings settings;
-        settings.setValue(QStringLiteral("windowGeometry"), saveGeometry());
-        clearAutosave();
-        event->accept();
-    } else {
+#ifdef Q_OS_WIN
+    // 关闭按钮默认隐藏到系统托盘（可由托盘菜单关闭该行为）
+    if (!m_quitRequested && m_trayIcon && m_trayIcon->isVisible()
+        && QSettings().value(QStringLiteral("closeToTray"), true).toBool()) {
         event->ignore();
+        hideToTray();
+        return;
+    }
+#endif
+    for (int i = 0; i < m_tabEntries.size(); ++i) {
+        if (m_tabEntries.at(i).type != TabEntry::Type::Document)
+            continue;
+        Canvas *canvas = m_tabEntries.at(i).canvas;
+        if (canvas && canvas->isModified()) {
+            activateTab(i);
+            if (!maybeSaveCanvas(canvas)) {
+                event->ignore();
+#ifdef Q_OS_WIN
+                m_quitRequested = false;
+#endif
+                return;
+            }
+        }
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("windowGeometry"), saveGeometry());
+    clearAutosave();
+    event->accept();
+#ifdef Q_OS_WIN
+    if (m_trayIcon)
+        QCoreApplication::quit();
+#endif
+}
+
+#ifdef Q_OS_WIN
+
+void MainWindow::setupSystemTray()
+{
+    if (!QSystemTrayIcon::isSystemTrayAvailable())
+        return;
+    m_trayIcon = new QSystemTrayIcon(QIcon(QStringLiteral(":/appicon.png")), this);
+    m_trayIcon->setToolTip(QStringLiteral("FlowGraph 流程图"));
+
+    auto *menu = new ContextMenu(this);
+    QAction *showAction = menu->addAction(QStringLiteral("显示主窗口"));
+    QAction *hideAction = menu->addAction(QStringLiteral("隐藏到托盘"));
+    menu->addSeparator();
+    QAction *newAction = menu->addAction(QStringLiteral("新建文档"));
+    QAction *homeAction = menu->addAction(QStringLiteral("首页"));
+    menu->addSeparator();
+    m_closeToTrayAction = menu->addAction(QStringLiteral("关闭按钮最小化到托盘"));
+    m_closeToTrayAction->setCheckable(true);
+    m_closeToTrayAction->setChecked(
+        QSettings().value(QStringLiteral("closeToTray"), true).toBool());
+    menu->addSeparator();
+    QAction *quitAction = menu->addAction(QStringLiteral("退出 FlowGraph"));
+
+    connect(showAction, &QAction::triggered, this, [this] { showWindowFromTray(); });
+    connect(hideAction, &QAction::triggered, this, [this] { hideToTray(); });
+    connect(newAction, &QAction::triggered, this, [this] {
+        showWindowFromTray();
+        newDocument();
+    });
+    connect(homeAction, &QAction::triggered, this, [this] {
+        showWindowFromTray();
+        showHomeTab();
+    });
+    connect(m_closeToTrayAction, &QAction::toggled, this, [](bool checked) {
+        QSettings().setValue(QStringLiteral("closeToTray"), checked);
+    });
+    connect(quitAction, &QAction::triggered, this, [this] { quitFromTray(); });
+
+    m_trayIcon->setContextMenu(menu);
+    connect(m_trayIcon, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason reason) {
+                if (reason == QSystemTrayIcon::Trigger
+                    || reason == QSystemTrayIcon::DoubleClick) {
+                    showWindowFromTray();
+                }
+            });
+    m_trayIcon->show();
+    QApplication::setQuitOnLastWindowClosed(false);
+}
+
+void MainWindow::showWindowFromTray()
+{
+    if (isMinimized())
+        showNormal();
+    show();
+    raise();
+    activateWindow();
+}
+
+void MainWindow::hideToTray()
+{
+    hide();
+    if (m_trayIcon && !m_trayHintShown) {
+        m_trayHintShown = true;
+        m_trayIcon->showMessage(QStringLiteral("FlowGraph 流程图"),
+                                QStringLiteral("已最小化到系统托盘，点击托盘图标可恢复窗口"),
+                                QSystemTrayIcon::Information, 3000);
     }
 }
+
+void MainWindow::quitFromTray()
+{
+    m_quitRequested = true;
+    if (close()) {
+        QCoreApplication::quit();
+    } else {
+        m_quitRequested = false;
+        showWindowFromTray();
+    }
+}
+
+#endif // Q_OS_WIN
 
 void MainWindow::syncTextUi()
 {
@@ -2305,8 +2935,10 @@ void MainWindow::showEvent(QShowEvent *event)
         return;
     m_firstShow = false;
     QTimer::singleShot(0, this, [this] {
-        m_canvas->fitToWindow();
-        syncZoomUi(m_canvas->zoom());
+        if (m_canvas) {
+            m_canvas->fitToWindow();
+            syncZoomUi(m_canvas->zoom());
+        }
         positionFloatingTools();
         checkAutosaveRecovery();
     });

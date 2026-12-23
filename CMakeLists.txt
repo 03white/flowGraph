@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 
-project(FlowGraph VERSION 1.0.0 LANGUAGES CXX)
+project(FlowGraph VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +13,16 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+if(NOT CMAKE_PREFIX_PATH)
+    if(DEFINED ENV{QT_DIR} AND NOT "$ENV{QT_DIR}" STREQUAL "")
+        list(APPEND CMAKE_PREFIX_PATH "$ENV{QT_DIR}")
+    elseif(DEFINED ENV{QT_ROOT_DIR} AND NOT "$ENV{QT_ROOT_DIR}" STREQUAL "")
+        list(APPEND CMAKE_PREFIX_PATH "$ENV{QT_ROOT_DIR}")
+    endif()
+endif()
+
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Gui PrintSupport)
+find_package(Qt6 6.4 QUIET COMPONENTS Svg)
 
 qt_standard_project_setup()
 
@@ -48,32 +57,40 @@ set(FLOWGRAPH_SOURCES
     src/io/SvgImporter.cpp
     src/render/PageRenderer.h
     src/render/PageRenderer.cpp
-    src/ui/Card.h
-    src/ui/Card.cpp
-    src/ui/IconButton.h
-    src/ui/IconButton.cpp
-    src/ui/IconFactory.h
-    src/ui/IconFactory.cpp
-    src/ui/NavTabBar.h
-    src/ui/NavTabBar.cpp
-    src/ui/RibbonPanel.h
-    src/ui/RibbonPanel.cpp
-    src/ui/SearchBox.h
-    src/ui/SearchBox.cpp
-    src/ui/ShapePalette.h
-    src/ui/ShapePalette.cpp
-    src/ui/FramelessWindow.h
-    src/ui/FramelessWindow.cpp
-    src/ui/CanvasBoard.h
-    src/ui/CanvasBoard.cpp
-    src/ui/ColorPickerDialog.h
-    src/ui/ColorPickerDialog.cpp
+    src/component/ContextMenu.h
+    src/component/ContextMenu.cpp
+    src/component/SvgIcon.h
+    src/component/SvgIcon.cpp
+    src/component/Card.h
+    src/component/Card.cpp
+    src/component/IconButton.h
+    src/component/IconButton.cpp
+    src/component/IconFactory.h
+    src/component/IconFactory.cpp
+    src/component/NavTabBar.h
+    src/component/NavTabBar.cpp
+    src/component/RibbonPanel.h
+    src/component/RibbonPanel.cpp
+    src/component/SearchBox.h
+    src/component/SearchBox.cpp
+    src/component/ShapePalette.h
+    src/component/ShapePalette.cpp
+    src/component/FramelessWindow.h
+    src/component/FramelessWindow.cpp
+    src/component/CanvasBoard.h
+    src/component/CanvasBoard.cpp
+    src/component/DocumentTabBar.h
+    src/component/DocumentTabBar.cpp
+    src/component/ColorPickerDialog.h
+    src/component/ColorPickerDialog.cpp
     src/ui/PropertyPanel.h
     src/ui/PropertyPanel.cpp
-    src/ui/MainWindow.h
-    src/ui/MainWindow.cpp
     src/ui/Canvas.h
     src/ui/Canvas.cpp
+    src/view/HomePage.h
+    src/view/HomePage.cpp
+    src/view/MainWindow.h
+    src/view/MainWindow.cpp
     resources/resources.qrc
 )
 
@@ -89,6 +106,10 @@ target_link_libraries(FlowGraph PRIVATE
     Qt6::Gui
     Qt6::PrintSupport
 )
+if(TARGET Qt6::Svg)
+    target_link_libraries(FlowGraph PRIVATE Qt6::Svg)
+    target_compile_definitions(FlowGraph PRIVATE FLOWGRAPH_HAS_QT_SVG=1)
+endif()
 if(WIN32)
     target_link_libraries(FlowGraph PRIVATE dwmapi)
 endif()
@@ -111,6 +132,13 @@ endif()
 
 if(WIN32)
     target_sources(FlowGraph PRIVATE resources/icons/app/FlowGraph.rc)
+    option(FLOWGRAPH_DEPLOY_QT "Windows 构建后自动运行 windeployqt，使 exe 可直接运行/调试" ON)
+    if(FLOWGRAPH_DEPLOY_QT AND TARGET Qt6::windeployqt)
+        add_custom_command(TARGET FlowGraph POST_BUILD
+            COMMAND Qt6::windeployqt --no-translations $<TARGET_FILE:FlowGraph>
+            COMMENT "windeployqt: 部署 Qt 运行库到 $<TARGET_FILE_DIR:FlowGraph>"
+        )
+    endif()
 endif()
 
 if(MSVC)

@@ -1,0 +1,185 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-msvc-vs2022",
+      "displayName": "Windows x64 · MSVC · Visual Studio 2022",
+      "description": "Visual Studio 17 2022 生成器（多配置），x64；Qt 取环境变量 QT_DIR / QT_ROOT_DIR / CMAKE_PREFIX_PATH",
+      "inherits": "windows-base",
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      }
+    },
+    {
+      "name": "windows-msvc-vs2026",
+      "displayName": "Windows x64 · MSVC · Visual Studio 2026",
+      "description": "Visual Studio 18 2026 生成器（多配置），x64；Qt 取环境变量 QT_DIR / QT_ROOT_DIR / CMAKE_PREFIX_PATH",
+      "inherits": "windows-base",
+      "generator": "Visual Studio 18 2026",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      }
+    },
+    {
+      "name": "windows-msvc-ninja",
+      "displayName": "Windows x64 · MSVC · Ninja Multi-Config",
+      "description": "需在 x64 Native Tools / Developer PowerShell 中运行（保证 cl 在 PATH）；Qt 取环境变量 QT_DIR / QT_ROOT_DIR / CMAKE_PREFIX_PATH",
+      "inherits": "windows-base",
+      "generator": "Ninja Multi-Config",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "cl"
+      }
+    },
+    {
+      "name": "macos-base",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "11.0"
+      }
+    },
+    {
+      "name": "macos-clang-ninja",
+      "displayName": "macOS arm64 · AppleClang · Ninja Multi-Config",
+      "description": "AppleClang 编译 arm64；Qt 取环境变量 QT_DIR / QT_ROOT_DIR / CMAKE_PREFIX_PATH（官方 Qt 包）",
+      "inherits": "macos-base",
+      "generator": "Ninja Multi-Config"
+    },
+    {
+      "name": "macos-clang-vcpkg",
+      "displayName": "macOS arm64 · AppleClang · Ninja Multi-Config + vcpkg 静态 Qt",
+      "description": "需设置 VCPKG_ROOT（例：export VCPKG_ROOT=$HOME/vcpkg），triplet arm64-osx，仅 Release 库",
+      "inherits": "macos-base",
+      "generator": "Ninja Multi-Config",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "arm64-osx"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-msvc-vs2022-debug",
+      "configurePreset": "windows-msvc-vs2022",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-msvc-vs2022-release",
+      "configurePreset": "windows-msvc-vs2022",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-msvc-vs2026-debug",
+      "configurePreset": "windows-msvc-vs2026",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-msvc-vs2026-release",
+      "configurePreset": "windows-msvc-vs2026",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-msvc-ninja-debug",
+      "configurePreset": "windows-msvc-ninja",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-msvc-ninja-release",
+      "configurePreset": "windows-msvc-ninja",
+      "configuration": "Release"
+    },
+    {
+      "name": "macos-clang-ninja-debug",
+      "configurePreset": "macos-clang-ninja",
+      "configuration": "Debug"
+    },
+    {
+      "name": "macos-clang-ninja-release",
+      "configurePreset": "macos-clang-ninja",
+      "configuration": "Release"
+    },
+    {
+      "name": "macos-clang-vcpkg-release",
+      "configurePreset": "macos-clang-vcpkg",
+      "configuration": "Release"
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "windows-msvc-vs2022-release",
+      "displayName": "Windows x64 · VS2022 · Release（配置 + 构建）",
+      "steps": [
+        { "type": "configure", "name": "windows-msvc-vs2022" },
+        { "type": "build", "name": "windows-msvc-vs2022-release" }
+      ]
+    },
+    {
+      "name": "windows-msvc-vs2026-release",
+      "displayName": "Windows x64 · VS2026 · Release（配置 + 构建）",
+      "steps": [
+        { "type": "configure", "name": "windows-msvc-vs2026" },
+        { "type": "build", "name": "windows-msvc-vs2026-release" }
+      ]
+    },
+    {
+      "name": "windows-msvc-ninja-release",
+      "displayName": "Windows x64 · MSVC Ninja · Release（配置 + 构建）",
+      "steps": [
+        { "type": "configure", "name": "windows-msvc-ninja" },
+        { "type": "build", "name": "windows-msvc-ninja-release" }
+      ]
+    },
+    {
+      "name": "macos-clang-ninja-release",
+      "displayName": "macOS arm64 · AppleClang Ninja · Release（配置 + 构建）",
+      "steps": [
+        { "type": "configure", "name": "macos-clang-ninja" },
+        { "type": "build", "name": "macos-clang-ninja-release" }
+      ]
+    },
+    {
+      "name": "macos-clang-vcpkg-release",
+      "displayName": "macOS arm64 · AppleClang vcpkg · Release（配置 + 构建）",
+      "steps": [
+        { "type": "configure", "name": "macos-clang-vcpkg" },
+        { "type": "build", "name": "macos-clang-vcpkg-release" }
+      ]
+    }
+  ]
+}

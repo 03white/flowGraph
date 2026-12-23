@@ -20,7 +20,9 @@ class PropertyPanel : public QWidget
 public:
     explicit PropertyPanel(Canvas *canvas, QWidget *parent = nullptr);
 
-    QSize sizeHint() const override { return QSize(280, 520); }
+    void setCanvas(Canvas *canvas);
+
+    QSize sizeHint() const override { return QSize(240, 520); }
 
 public slots:
     void refresh();

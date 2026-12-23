@@ -7,8 +7,10 @@
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 
+#include <cmath>
+
 namespace {
-constexpr int kTabGap = 6;
+constexpr int kTabGap = 4;
 constexpr int kIndicatorDuration = 200;
 const QColor kInk(0x4E, 0x59, 0x69);
 const QColor kAccent(0x36, 0x68, 0xD8);
@@ -53,7 +55,7 @@ QRectF NavTabBar::targetIndicatorRect(int index) const
         return QRectF();
     const qreal x1 = geo.at(index).first;
     const qreal x2 = geo.at(index).second;
-    const qreal w = m_compact ? 18 : 28;
+    const qreal w = m_compact ? 18 : 20;
     return QRectF((x1 + x2 - w) / 2.0, height() - 6, w, 3);
 }
 
@@ -121,9 +123,9 @@ QVector<QPair<qreal, qreal>> NavTabBar::tabGeometry() const
     }
 
     const bool left = m_align & Qt::AlignLeft;
-    qreal x = left ? 0.0 : (width() - total) / 2.0;
+    qreal x = left ? 0.0 : std::round((width() - total) / 2.0);
     for (int i = 0; i < m_tabs.size(); ++i) {
-        const qreal w = tabWidth(i);
+        const int w = tabWidth(i);
         geo.append({x, x + w});
         x += w + kTabGap;
     }
@@ -155,11 +157,12 @@ void NavTabBar::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing, true);
 
     const auto geo = tabGeometry();
-    const QFontMetrics baseMetrics(font());
-    const qreal baseline = (height() - baseMetrics.height()) / 2.0;
+    QFont baseFont = font();
+    baseFont.setPixelSize(m_fontPixel);
+    baseFont.setHintingPreference(QFont::PreferDefaultHinting);
 
     for (int i = 0; i < m_tabs.size(); ++i) {
         const qreal x1 = geo.at(i).first;
@@ -173,13 +176,11 @@ void NavTabBar::paintEvent(QPaintEvent *event)
             p.drawRoundedRect(tabRect.adjusted(0, 6, 0, -6), 6, 6);
         }
 
-        QFont f = font();
-        f.setPixelSize(m_fontPixel);
+        QFont f = baseFont;
         f.setWeight(active ? QFont::DemiBold : QFont::Normal);
         p.setFont(f);
         p.setPen(active ? kAccent : kInk);
-        p.drawText(QRectF(x1, baseline, x2 - x1, baseMetrics.height()),
-                   Qt::AlignCenter, m_tabs.at(i));
+        p.drawText(tabRect, Qt::AlignCenter, m_tabs.at(i));
     }
 
     // 选中指示条：由动画属性驱动，从原页签平滑滑到目标页签

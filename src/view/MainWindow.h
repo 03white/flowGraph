@@ -1,6 +1,6 @@
 #pragma once
 
-#include "FramelessWindow.h"
+#include "component/FramelessWindow.h"
 #include "core/Shapes.h"
 
 #include <QVector>
@@ -15,6 +15,8 @@ class QSlider;
 class QStackedWidget;
 class QScrollArea;
 class QToolButton;
+class QSystemTrayIcon;
+class QAction;
 class QPropertyAnimation;
 class QVariantAnimation;
 class QTabBar;
@@ -24,13 +26,15 @@ class QGridLayout;
 class SearchBox;
 class ShapePalette;
 class PropertyPanel;
+class DocumentTabBar;
+class HomePage;
 
 class MainWindow : public FramelessWindow
 {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr, bool startWithHome = true);
 
     // 开发辅助：切换到指定顶部标签（0 开始 / 1 排列 / 2 页面）
     void selectRibbonTab(int index);
@@ -40,6 +44,8 @@ public:
     void setPropertyPanelOpen(bool open, bool animate = true);
     // 外部打开文件（命令行参数 / macOS 文件打开事件）
     bool openFile(const QString &path);
+    // 新建空白文档标签并激活（命令行开发参数等场景使用）
+    void newBlankDocument();
     Canvas *canvas() const { return m_canvas; }
 
 protected:
@@ -55,6 +61,14 @@ private:
         bool collapsible = true;
         bool userCollapsed = false;
         bool enabled = true;
+    };
+
+    struct TabEntry
+    {
+        enum class Type { Home, Document };
+        Type type = Type::Document;
+        Canvas *canvas = nullptr;
+        QWidget *page = nullptr;
     };
 
     void setupCollapsibleGroup(ShapeGroup &group, const QString &title);
@@ -98,6 +112,24 @@ private:
     void syncCurrentPageTab(int index);
     void renamePageAt(int index);
 
+    void setupDocumentTabs();
+    Canvas *createDocumentTab(bool activate);
+    void attachCanvas(Canvas *canvas);
+    void activateTab(int index);
+    int indexOfCanvas(Canvas *canvas) const;
+    void updateTabLabel(Canvas *canvas);
+    void syncActiveTabUi();
+    void showHomeTab();
+    void closeTabAt(int index);
+    void closeOtherTabs(int index);
+    void closeTabsToRight(int index);
+    void closeSavedTabs();
+    void showTabContextMenu(int index, const QPoint &globalPos);
+    bool maybeSaveCanvas(Canvas *canvas);
+    bool openFileInNewTab(const QString &path);
+    void applyNewBlankPreset(const QString &preset);
+    bool loadTemplateFileInNewTab(const QString &path);
+
     void newDocument();
     void openDocument();
     bool loadFileInternal(const QString &path);
@@ -123,6 +155,12 @@ private:
     void doAutosave();
     void checkAutosaveRecovery();
     void clearAutosave();
+#ifdef Q_OS_WIN
+    void setupSystemTray();
+    void showWindowFromTray();
+    void hideToTray();
+    void quitFromTray();
+#endif
 
     QWidget *m_ribbonHolder = nullptr;
     IconButton *m_toolbarToggleButton = nullptr;
@@ -131,8 +169,23 @@ private:
     QVector<QWidget *> m_propertyControls;
     QTimer *m_autosaveTimer = nullptr;
     QString m_autosavePath;
+#ifdef Q_OS_WIN
+    QSystemTrayIcon *m_trayIcon = nullptr;
+    QAction *m_closeToTrayAction = nullptr;
+    bool m_quitRequested = false;
+    bool m_trayHintShown = false;
+#endif
 
     Canvas *m_canvas = nullptr;
+    QStackedWidget *m_canvasStack = nullptr;
+    DocumentTabBar *m_docTabs = nullptr;
+    HomePage *m_homePage = nullptr;
+    QVector<TabEntry> m_tabEntries;
+    int m_activeTab = -1;
+    QWidget *m_topArea = nullptr;
+    QWidget *m_sidebar = nullptr;
+    QWidget *m_statusPageTabs = nullptr;
+    QWidget *m_statusZoomBox = nullptr;
     NavTabBar *m_ribbonTabs = nullptr;
     QScrollArea *m_ribbonScroll = nullptr;
     QToolButton *m_ribbonLeftArrow = nullptr;
@@ -170,6 +223,7 @@ private:
     IconButton *m_redoButton = nullptr;
 
     QLabel *m_statChars = nullptr;
+    QLabel *m_homeStatusLabel = nullptr;
     QLabel *m_hintLabel = nullptr;
     class QTimer *m_hintTimer = nullptr;
     QLabel *m_statShapes = nullptr;

@@ -1,4 +1,4 @@
-#include "ui/MainWindow.h"
+#include "view/MainWindow.h"
 #include "ui/Canvas.h"
 #include "core/Page.h"
 #include "io/ImageExporter.h"
@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileOpenEvent>
+#include <QFont>
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
@@ -22,6 +23,24 @@
 namespace {
 
 bool g_ok = true;
+
+// 统一两平台 UI 字体：Windows 避免中文回退到宋体等带硬 hinting 的字体，
+// macOS 固定 PingFang SC；字号统一 13px，保证两平台观感一致。
+void applyPlatformUiFont(QApplication &app)
+{
+    QFont font = app.font();
+#if defined(Q_OS_WIN)
+    font.setFamilies({QStringLiteral("Microsoft YaHei UI"),
+                      QStringLiteral("Microsoft YaHei"),
+                      QStringLiteral("Segoe UI")});
+#elif defined(Q_OS_MACOS)
+    font.setFamilies({QStringLiteral("PingFang SC"),
+                      QStringLiteral("Helvetica Neue")});
+#endif
+    font.setPixelSize(13);
+    font.setHintingPreference(QFont::PreferDefaultHinting);
+    app.setFont(font);
+}
 
 // macOS 访达双击 / 拖到 Dock 打开 .fg 文件时由系统派发 QFileOpenEvent
 class FileOpenHandler : public QObject
@@ -610,33 +629,11 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("FlowGraph"));
     app.setApplicationDisplayName(QStringLiteral("流程图"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.0.0"));
+    app.setApplicationVersion(QStringLiteral("1.1.0"));
+    applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 
-    MainWindow window;
-    app.installEventFilter(new FileOpenHandler(&window));
-    window.show();
-    window.raise();
-    window.activateWindow();
-
     const QStringList args = QCoreApplication::arguments();
-
-    const int tabIdx = args.indexOf(QStringLiteral("--tab"));
-    if (tabIdx > 0 && tabIdx + 1 < args.size())
-        window.selectRibbonTab(args.at(tabIdx + 1).toInt());
-
-    if (args.contains(QStringLiteral("--demo")))
-        window.loadDemoContent();
-    if (args.contains(QStringLiteral("--property")))
-        window.setPropertyPanelOpen(true, false);
-    const int sizeIdx = args.indexOf(QStringLiteral("--size"));
-    if (sizeIdx > 0 && sizeIdx + 1 < args.size()) {
-        const QStringList parts = args.at(sizeIdx + 1).split(QLatin1Char('x'));
-        if (parts.size() == 2)
-            window.resize(parts.at(0).toInt(), parts.at(1).toInt());
-    }
-    if (args.contains(QStringLiteral("--conn")))
-        window.canvas()->selectFirstConnector();
 
     // 支持命令行传入 .fg / .svg 直接打开（跳过带值的开发参数）
     QString openPath;
@@ -652,6 +649,39 @@ int main(int argc, char *argv[])
         openPath = arg;
         break;
     }
+
+    // 命令行传入文件时直接打开文件标签，不显示首页
+    MainWindow window(nullptr, openPath.isEmpty());
+    // 开发/自动化参数需要直接操作画布：跳过首页，先建一个空白文档标签
+    const bool devNeedsCanvas =
+        args.contains(QStringLiteral("--selftest")) || args.contains(QStringLiteral("--demo"))
+        || args.contains(QStringLiteral("--screenshot")) || args.contains(QStringLiteral("--conn"))
+        || args.contains(QStringLiteral("--property")) || args.indexOf(QStringLiteral("--tab")) > 0
+        || args.indexOf(QStringLiteral("--size")) > 0;
+    if (devNeedsCanvas && (openPath.isEmpty() || args.contains(QStringLiteral("--selftest"))))
+        window.newBlankDocument();
+    app.installEventFilter(new FileOpenHandler(&window));
+    window.show();
+    window.raise();
+    window.activateWindow();
+
+    const int tabIdx = args.indexOf(QStringLiteral("--tab"));
+    if (tabIdx > 0 && tabIdx + 1 < args.size())
+        window.selectRibbonTab(args.at(tabIdx + 1).toInt());
+
+    if (args.contains(QStringLiteral("--demo")))
+        window.loadDemoContent();
+    if (args.contains(QStringLiteral("--property")))
+        window.setPropertyPanelOpen(true, false);
+    const int sizeIdx = args.indexOf(QStringLiteral("--size"));
+    if (sizeIdx > 0 && sizeIdx + 1 < args.size()) {
+        const QStringList parts = args.at(sizeIdx + 1).split(QLatin1Char('x'));
+        if (parts.size() == 2)
+            window.resize(parts.at(0).toInt(), parts.at(1).toInt());
+    }
+    if (args.contains(QStringLiteral("--conn")) && window.canvas())
+        window.canvas()->selectFirstConnector();
+
     if (!openPath.isEmpty() && !args.contains(QStringLiteral("--selftest")))
         window.openFile(openPath);
 

@@ -1,5 +1,7 @@
 #include "IconButton.h"
 
+#include "SvgIcon.h"
+
 #include <QEnterEvent>
 #include <QEvent>
 #include <QFontMetrics>
@@ -7,9 +9,10 @@
 #include <QPaintEvent>
 
 namespace {
-constexpr int kHeight = 30;
-constexpr int kIconOnlyWidth = 30;
+constexpr int kHeight = 28;
+constexpr int kIconOnlyWidth = 28;
 const QColor kInk(0x1F, 0x23, 0x29);
+const QColor kDisabledInk(0xA9, 0xAF, 0xB8);
 const QColor kHover(0xF2, 0xF3, 0xF5);
 const QColor kChecked(0xE8, 0xEE, 0xFB);
 const QColor kAccent(0x36, 0x68, 0xD8);
@@ -27,6 +30,16 @@ IconButton::IconButton(QWidget *parent)
 void IconButton::setIconPixmap(const QPixmap &pixmap)
 {
     m_pixmap = pixmap;
+    m_iconName.clear();
+    updateGeometry();
+    update();
+}
+
+void IconButton::setIconName(const QString &name, int size)
+{
+    m_iconName = name;
+    m_iconSize = size;
+    m_pixmap = QPixmap();
     updateGeometry();
     update();
 }
@@ -47,6 +60,8 @@ void IconButton::setLabelFont(const QFont &font)
 
 int IconButton::iconWidth() const
 {
+    if (!m_iconName.isEmpty())
+        return m_iconSize;
     if (m_pixmap.isNull())
         return 0;
     return qRound(m_pixmap.width() / m_pixmap.devicePixelRatio());
@@ -59,7 +74,7 @@ QSize IconButton::sizeHint() const
 
     const int textWidth = QFontMetrics(m_labelFont).horizontalAdvance(m_label);
     const int iw = iconWidth();
-    return QSize(8 + iw + (iw > 0 ? 6 : 0) + textWidth + 9, kHeight);
+    return QSize(6 + iw + (iw > 0 ? 5 : 0) + textWidth + 6, kHeight);
 }
 
 void IconButton::paintEvent(QPaintEvent *event)
@@ -78,20 +93,34 @@ void IconButton::paintEvent(QPaintEvent *event)
         p.drawRoundedRect(r, 6, 6);
     }
 
-    if (!isEnabled())
+    const bool svgIcon = !m_iconName.isEmpty();
+    if (!isEnabled() && !svgIcon)
         p.setOpacity(0.38);
 
+    QPixmap iconPixmap = m_pixmap;
+    if (svgIcon) {
+        QColor iconColor = svgicons::normalColor();
+        if (!isEnabled())
+            iconColor = svgicons::disabledColor();
+        else if (isChecked())
+            iconColor = svgicons::activeColor();
+        else if (m_hover)
+            iconColor = svgicons::hoverColor();
+        iconPixmap = svgicons::pixmap(m_iconName, m_iconSize, iconColor);
+    }
+
     const int iw = iconWidth();
-    int x = 8;
-    if (!m_pixmap.isNull()) {
-        const int y = (height() - qRound(m_pixmap.height() / m_pixmap.devicePixelRatio())) / 2;
-        p.drawPixmap(QPointF(x, y), m_pixmap);
-        x += iw + 6;
+    int x = m_label.isEmpty() ? (width() - iw) / 2 : 6;
+    if (!iconPixmap.isNull()) {
+        const int ih = qRound(iconPixmap.height() / iconPixmap.devicePixelRatio());
+        const int y = (height() - ih) / 2;
+        p.drawPixmap(QPointF(x, y), iconPixmap);
+        x += iw + 5;
     }
 
     if (!m_label.isEmpty()) {
         p.setFont(m_labelFont);
-        p.setPen(isChecked() ? kAccent : kInk);
+        p.setPen(!isEnabled() ? kDisabledInk : (isChecked() ? kAccent : kInk));
         p.drawText(QRectF(x, 0, width() - x - 6, height()),
                    Qt::AlignVCenter | Qt::AlignLeft, m_label);
     }

@@ -1,23 +1,37 @@
 #!/usr/bin/env bash
 # macOS (Apple Silicon / arm64) 打包脚本：构建 .app -> ad-hoc 签名 -> DMG
 # 用法：
-#   scripts/package_macos.sh              # 重新构建并打包
-#   scripts/package_macos.sh --skip-build # 使用已有 build/FlowGraph.app 打包
+#   scripts/package_macos.sh                           # 重新构建并打包（默认 macos-clang-vcpkg-release）
+#   scripts/package_macos.sh --preset macos-clang-ninja-release # 指定 build preset
+#   scripts/package_macos.sh --skip-build              # 使用已有构建产物打包
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+PRESET="macos-clang-vcpkg-release"
+SKIP_BUILD=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --skip-build) SKIP_BUILD=1 ;;
+    --preset) shift; PRESET="${1:?--preset 需要 preset 名称}" ;;
+    *) echo "未知参数：$1" >&2; exit 2 ;;
+  esac
+  shift
+done
+CONFIGURE_PRESET="${PRESET%-release}"
+CONFIGURE_PRESET="${CONFIGURE_PRESET%-debug}"
+
 VERSION="$(sed -n 's/^project(FlowGraph VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
-VERSION="${VERSION:-1.0.0}"
-APP="build/FlowGraph.app"
+VERSION="${VERSION:-1.1.0}"
+APP="build/${CONFIGURE_PRESET}/Release/FlowGraph.app"
 DMG="dist/FlowGraph-${VERSION}-macOS-arm64.dmg"
 STAGE="dist/dmg_stage"
 
-if [[ "${1:-}" != "--skip-build" ]]; then
-  scripts/build_macos.sh
+if [[ "$SKIP_BUILD" -ne 1 ]]; then
+  scripts/build_macos.sh "$PRESET"
 fi
 
 if [[ ! -d "$APP" ]]; then
-  echo "错误：未找到 $APP，请先执行 scripts/build_macos.sh" >&2
+  echo "错误：未找到 $APP，请先执行 scripts/build_macos.sh $PRESET" >&2
   exit 1
 fi
 

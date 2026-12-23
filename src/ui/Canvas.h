@@ -35,6 +35,8 @@ public:
 
     // 页面设置
     void setPageSize(const QSizeF &size);
+    // 新建空白文档时应用初始页面尺寸：不产生撤销历史、不标记未保存
+    void resetPageSize(const QSizeF &size);
     QSizeF pageSize() const { return page().size; }
 
     void setPageBackground(const QColor &color);
@@ -75,6 +77,8 @@ public:
     const Document &document() const { return m_doc; }
     bool isModified() const { return m_modified; }
     void setModified(bool modified);
+    bool canUndo() const { return m_stack.canUndo(); }
+    bool canRedo() const { return m_stack.canRedo(); }
     bool isEditingText() const { return m_editingItem != nullptr; }
 
     // 供交互之外的入口（粘贴、模板、测试）添加图元
@@ -228,7 +232,6 @@ private:
     void centerPage();
     QRectF pageRectInView() const;
     void drawGrid(QPainter &painter, const QRectF &pageRect);
-    void drawRulers(QPainter &painter);
     void paintItems(QPainter &painter);
     void paintSelection(QPainter &painter);
     void paintConnectorSelection(QPainter &painter);

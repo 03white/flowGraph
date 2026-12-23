@@ -1,7 +1,7 @@
 # GitHub 发布（Release）与 CI/CD 学习文档
 
 > 对应仓库：`https://github.com/03white/flowGraph`
-> 适用版本：FlowGraph 1.0.0（macOS Apple Silicon + Windows x64 自动发布）
+> 适用版本：FlowGraph 1.1.0（macOS Apple Silicon + Windows x64 自动发布）
 
 ---
 
@@ -14,17 +14,17 @@ git 提交（commit）
    │
    ├── 分支 main ── 平时开发提交
    │
-   └── 标签 tag（如 v1.0.0）── 人为标记的“发布点”
+   └── 标签 tag（如 v1.1.0）── 人为标记的“发布点”
               │
               └── GitHub Release（把 tag 变成发布页 + 附件）
-                       ├── 标题：v1.0.0
+                       ├── 标题：v1.1.0
                        ├── 说明：Release Notes（更新内容）
-                       └── 附件（Assets）：FlowGraph-1.0.0-macOS-arm64.dmg、SHA256SUMS.txt
+                       └── 附件（Assets）：FlowGraph-1.1.0-macOS-arm64.dmg、SHA256SUMS.txt
 ```
 
 ### 1.1 三个关键概念
 
-- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.0.0`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
+- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.1.0`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
 - **Release（发布）**：GitHub 在 tag 基础上生成的发布页面，可以写更新日志、上传编译好的安装包/压缩包。用户下载的就是 Release 里的 Assets。
 - **Assets（附件）**：编译产物，例如 `.dmg`、`.exe`、源码压缩包、校验文件。
 
@@ -57,22 +57,22 @@ git 提交（commit）
 触发条件：`push tag v*`（或手动在 Actions 页面点 `Run workflow`）。
 
 ```
-push tag v1.0.0
+push tag v1.1.0
   ├─ macos-build（macos-15 / Apple Silicon）
   │    ├─ actions/checkout@v4
   │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
-  │    ├─ cmake configure（-DCMAKE_OSX_ARCHITECTURES=arm64） + build
-  │    ├─ scripts/package_macos.sh --skip-build
+  │    ├─ cmake --preset macos-clang-ninja + cmake --build --preset macos-clang-ninja-release
+  │    ├─ scripts/package_macos.sh --preset macos-clang-ninja-release --skip-build
   │    └─ upload-artifact: FlowGraph-macOS-arm64（DMG）
   ├─ windows-build（windows-2022）
   │    ├─ actions/checkout@v4
   │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（win64_msvc2022_64）
   │    ├─ choco install innosetup             安装 Inno Setup 6
-  │    ├─ cmake configure + build（Visual Studio 17 2022 x64 Release）
-  │    ├─ scripts/package_windows.ps1
+  │    ├─ cmake --preset windows-msvc-vs2022 + cmake --build --preset windows-msvc-vs2022-release
+  │    ├─ scripts/package_windows.ps1 -Preset windows-msvc-vs2022-release
   │    │     ├─ windeployqt 部署 Qt 运行库/插件 + 下载 vc_redist.x64.exe
-  │    │     ├─ 生成 dist/FlowGraph-1.0.0-win64-portable.zip
-  │    │     ├─ ISCC 编译 dist/FlowGraph-1.0.0-win64-setup.exe
+  │    │     ├─ 生成 dist/FlowGraph-1.1.0-win64-portable.zip
+  │    │     ├─ ISCC 编译 dist/FlowGraph-1.1.0-win64-setup.exe
   │    │     └─ 生成 dist/SHA256SUMS-windows.txt
   │    └─ upload-artifact: FlowGraph-Windows-x64（setup.exe + portable.zip + 校验）
   └─ publish（ubuntu-latest，needs 两个构建 job，仅 tag 触发）
@@ -136,8 +136,8 @@ push tag v1.0.0
 - 删 Release：Releases 页面 Edit → Delete；
 - 删 tag（本地 + 远程）：
   ```bash
-  git tag -d v1.0.0
-  git push origin :refs/tags/v1.0.0
+  git tag -d v1.1.0
+  git push origin :refs/tags/v1.1.0
   ```
 
 ---
@@ -161,7 +161,7 @@ push tag v1.0.0
 | 现象 | 原因 | 解决 |
 |---|---|---|
 | Actions 里 `Create GitHub Release` 报 403 Resource not accessible | 仓库 Workflow permissions 是只读 | Settings → Actions → General → Workflow permissions 改为 Read and write → 重新跑 workflow（或重推 tag） |
-| `package_macos.sh` 报“架构不是 arm64” | Qt/CMake 没指定 arm64 或 Runner 产出了 x86_64 | 确认 configure 时带 `-DCMAKE_OSX_ARCHITECTURES=arm64`；本地静态 vcpkg 需 arm64-osx triplet |
+| `package_macos.sh` 报“架构不是 arm64” | Qt/CMake 没指定 arm64 或 Runner 产出了 x86_64 | 确认使用 `CMakePresets.json` 中 `macos-*` 预设（已固定 `CMAKE_OSX_ARCHITECTURES=arm64`）；本地静态 vcpkg 需 arm64-osx triplet |
 | `install-qt-action` 下载失败/慢 | 网络或 Qt 镜像/版本问题 | 重跑，或配置缓存；必要时改用 `aqtinstall` 固定版本 |
 | DMG 里 App 提示“已损坏/无法验证开发者” | 没有 Apple Developer ID，仅 ad-hoc 签名且未公证 | 这是当前发布策略的预期行为；按安装说明右键打开/系统设置放行；后续买证书用 `codesign + notarytool + stapler` 替代 ad-hoc |
 | `macdeployqt` 没跑导致缺 Qt 库 | 脚本没识别到动态 Qt | 确认 Actions 里 `QT_ROOT_DIR` 已设置，且 `otool -L` 输出含 `@rpath/Qt`；脚本会自动检测 |
@@ -173,8 +173,8 @@ push tag v1.0.0
 
 `release.yml` 已包含 `windows-build` job：在 `windows-2022` 上安装 Qt 6.8.0 与 Inno Setup 6，构建 Release 后调用 `scripts/package_windows.ps1` 生成：
 
-- `dist/FlowGraph-1.0.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
-- `dist/FlowGraph-1.0.0-win64-portable.zip`（免安装绿色包）
+- `dist/FlowGraph-1.1.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
+- `dist/FlowGraph-1.1.0-win64-portable.zip`（免安装绿色包）
 - `dist/SHA256SUMS-windows.txt`（Windows 产物校验值）
 
 最终由 `publish` job 汇总 macOS + Windows 产物、生成统一的 `SHA256SUMS.txt` 并上传到同一个 GitHub Release，避免多个 job 并发写 Release 产生冲突。
