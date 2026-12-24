@@ -5,8 +5,8 @@
 IDI_ICON1 ICON "FlowGraph.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,2,0,0
-PRODUCTVERSION 1,2,0,0
+FILEVERSION 1,2,1,0
+PRODUCTVERSION 1,2,1,0
 FILEOS VOS__WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -16,11 +16,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "FlowGraph"
             VALUE "FileDescription", "FlowGraph Flowchart"
-            VALUE "FileVersion", "1.2.0"
+            VALUE "FileVersion", "1.2.1"
             VALUE "InternalName", "FlowGraph"
             VALUE "OriginalFilename", "FlowGraph.exe"
             VALUE "ProductName", "FlowGraph Flowchart"
-            VALUE "ProductVersion", "1.2.0"
+            VALUE "ProductVersion", "1.2.1"
         END
     END
     BLOCK "VarFileInfo"

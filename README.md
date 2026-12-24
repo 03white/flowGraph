@@ -81,9 +81,9 @@ open build/macos-clang-vcpkg/Release/FlowGraph.app
 
 ## 发布与安装包
 
-- 发布文档：`doc/发布/发布文档.md`（v1.2.0，Windows x64 + macOS Apple Silicon）
+- 发布文档：`doc/发布/发布文档.md`（v1.2.1，Windows x64 + macOS Apple Silicon）
 - 应用图标：`resources/icons/app/`（含 SVG/PNG/ICNS/ICO 及 `scripts/gen_icon.py`）
-- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FlowGraph-1.2.0-macOS-arm64.dmg`）
+- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FlowGraph-1.2.1-macOS-arm64.dmg`）
 - Windows：`scripts/build_windows.bat [build-preset]`（按预设构建并 windeployqt 部署到 `build\deploy`，默认 `windows-msvc-vs2022-release`）→ Inno Setup 编译 `installer/windows/FlowGraph.iss`
 
 ## 当前进度

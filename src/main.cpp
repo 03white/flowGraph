@@ -629,7 +629,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("FlowGraph"));
     app.setApplicationDisplayName(QStringLiteral("流程图"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.2.0"));
+    app.setApplicationVersion(QStringLiteral("1.2.1"));
     applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 

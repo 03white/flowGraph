@@ -205,6 +205,8 @@ void FramelessWindow::buildTitleBar()
     setMenuWidget(m_titleBar);
 }
 
+#endif // Q_OS_WIN
+
 void FramelessWindow::setTitleBarContent(QWidget *widget)
 {
 #ifdef Q_OS_WIN
@@ -219,6 +221,8 @@ void FramelessWindow::setTitleBarContent(QWidget *widget)
     Q_UNUSED(widget);
 #endif
 }
+
+#ifdef Q_OS_WIN
 
 bool FramelessWindow::eventFilter(QObject *watched, QEvent *event)
 {
