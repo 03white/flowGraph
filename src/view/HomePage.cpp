@@ -198,7 +198,7 @@ HomePage::HomePage(QWidget *parent)
     sideLayout->addWidget(navBox);
     sideLayout->addStretch(1);
 
-    auto *footer = new QLabel(QStringLiteral("FlowGraph 1.1.0\n本地流程图工具"), side);
+    auto *footer = new QLabel(QStringLiteral("FlowGraph 1.2.0\n本地流程图工具"), side);
     footer->setObjectName(QStringLiteral("HomeSideFooter"));
     footer->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     sideLayout->addWidget(footer);

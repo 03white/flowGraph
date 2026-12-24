@@ -1,8 +1,8 @@
-﻿; FlowGraph 1.1.0 Windows 安装脚本（Inno Setup 6）
+﻿; FlowGraph 1.2.0 Windows 安装脚本（Inno Setup 6）
 ; 使用前请先在仓库根目录执行 scripts\build_windows.bat，确保 build\deploy 内容完整。
 
 #define MyAppName "FlowGraph 流程图"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.2.0"
 #define MyAppPublisher "FlowGraph"
 #define MyAppExeName "FlowGraph.exe"
 #define RepoRoot "..\.."
