@@ -5,6 +5,7 @@
 #include "component/Card.h"
 #include "component/ColorPickerDialog.h"
 #include "component/ContextMenu.h"
+#include "component/Dialog.h"
 #include "component/DocumentTabBar.h"
 #include "component/IconButton.h"
 #include "component/IconFactory.h"
@@ -12,6 +13,7 @@
 #include "component/RibbonPanel.h"
 #include "component/SearchBox.h"
 #include "component/ShapePalette.h"
+#include "component/SvgIcon.h"
 #include "ui/Canvas.h"
 #include "ui/PropertyPanel.h"
 #include "core/Document.h"
@@ -29,14 +31,12 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QFileInfo>
-#include <QInputDialog>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QFormLayout>
@@ -44,9 +44,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QEvent>
+#include <QIcon>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QPropertyAnimation>
 #include <QShortcut>
@@ -78,7 +78,7 @@ constexpr int kPropertyCardWidth = 240;
 
 const char *kStyleSheet = R"(
 QWidget#Root { background: #EEEEEE; }
-QWidget#TopArea { background: #FFFFFF; }
+QWidget#TopArea { background: #F5F5F5; }
 QWidget#ContentArea { background: #EEEEEE; }
 QWidget#RibbonHolder { background: transparent; }
 QWidget#SidebarBody { background: transparent; }
@@ -120,14 +120,19 @@ QToolButton#AddPageButton:hover { background: #E2E3E5; color: #3668D8; }
 QWidget#DocumentTabBar { background: transparent; }
 QWidget#MacTabBarRow { background: #EDEFF2; border-bottom: none; }
 QTabBar#DocTabs { background: transparent; }
-QTabBar#DocTabs::tab { background: transparent; border: none; border-radius: 8px 8px 0 0;
-                       padding: 3px 10px 3px 12px; margin: 4px 2px 0 2px; color: #4E5969;
-                       min-width: 60px; }
-QTabBar#DocTabs::tab:hover:!selected { background: #F4F5F7; color: #1F2329; }
-QTabBar#DocTabs::tab:selected { background: #FFFFFF; color: #1F2329; font-weight: 600; }
+QTabBar#DocTabs::tab { background: transparent; border: none;
+                       padding: 14px 14px 0px 10px; margin: 0px 2px 0px 2px;
+                       color: #4E5969; font-size: 12px; min-width: 76px; }
+QTabBar#DocTabs::tab:hover:!selected { background: transparent; color: #1F2329; }
+QTabBar#DocTabs::tab:selected { background: transparent; color: #1F2329; font-weight: 600; }
 QToolButton#DocTabAddButton { border: none; background: transparent; color: #4E5969;
-                              font-size: 16px; border-radius: 5px; }
-QToolButton#DocTabAddButton:hover { background: #E2E3E5; color: #3668D8; }
+                              font-size: 12px; border-radius: 0px; padding: 0px 20px 0px 6px; }
+QToolButton#DocTabAddButton:hover { background: transparent; color: #1F2329; }
+QToolButton#DocTabAddButton::menu-indicator { image: url(:/icons/ui/chevron-down.svg);
+                                              width: 10px; height: 10px;
+                                              subcontrol-origin: padding;
+                                              subcontrol-position: center right;
+                                              right: 6px; }
 QToolButton#DocTabCloseButton { border: none; background: transparent; color: #86909C;
                                 font-size: 13px; border-radius: 4px; padding: 0; }
 QToolButton#DocTabCloseButton:hover { background: #E2E3E5; color: #1F2329; }
@@ -186,7 +191,7 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
         auto *tabRow = new QWidget(root);
         tabRow->setObjectName(QStringLiteral("MacTabBarRow"));
         tabRow->setAttribute(Qt::WA_StyledBackground, true);
-        tabRow->setFixedHeight(36);
+        tabRow->setFixedHeight(42);
         auto *tabRowLayout = new QHBoxLayout(tabRow);
         tabRowLayout->setContentsMargins(0, 0, 0, 0);
         tabRowLayout->setSpacing(0);
@@ -1406,12 +1411,6 @@ void MainWindow::setPropertyDrawerOpen(bool open, bool animate)
 
 void MainWindow::buildStatusBar()
 {
-    // 首页状态栏文案（UX-29）：仅首页激活时显示
-    m_homeStatusLabel = new QLabel(QStringLiteral("首页 · FlowGraph 1.1.0"), this);
-    m_homeStatusLabel->setObjectName(QStringLiteral("Stat"));
-    m_homeStatusLabel->hide();
-    statusBar()->addWidget(m_homeStatusLabel);
-
     // 页面页签（UX-17）：位于状态栏左侧
     m_statusPageTabs = new QWidget(this);
     auto *pageTabsLayout = new QHBoxLayout(m_statusPageTabs);
@@ -1571,6 +1570,10 @@ void MainWindow::setupDocumentTabs()
             activateTab(index);
     });
     connect(m_docTabs, &DocumentTabBar::addRequested, this, &MainWindow::newDocument);
+    connect(m_docTabs, &DocumentTabBar::newBlankRequested, this,
+            &MainWindow::applyNewBlankPreset);
+    connect(m_docTabs, &DocumentTabBar::newTemplateRequested, this,
+            [this](int index) { applyBuiltinTemplate(index); });
     connect(m_docTabs, &DocumentTabBar::closeRequested, this, [this](int index) {
         closeTabAt(index);
     });
@@ -1615,6 +1618,8 @@ void MainWindow::updateTabLabel(Canvas *canvas)
     const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
     const QString dirty = canvas->isModified() ? QStringLiteral(" •") : QString();
     m_docTabs->setTabLabel(index, name + dirty, path.isEmpty() ? name : path);
+    m_docTabs->setTabIcon(index, QIcon(svgicons::pixmap(QStringLiteral("document"), 14,
+                                                        QColor(0x36, 0x68, 0xD8))));
 }
 
 void MainWindow::attachCanvas(Canvas *canvas)
@@ -1782,8 +1787,11 @@ void MainWindow::activateTab(int index)
         m_statChars->setVisible(!isHome);
     if (m_statShapes)
         m_statShapes->setVisible(!isHome);
-    if (m_homeStatusLabel)
-        m_homeStatusLabel->setVisible(isHome);
+    if (statusBar())
+        statusBar()->setVisible(!isHome);
+    if (m_contentGrid) {
+        m_contentGrid->setContentsMargins(isHome ? 0 : 12, 0, isHome ? 0 : 12, 0);
+    }
 
     updateWindowTitle();
     syncActiveTabUi();
@@ -1823,6 +1831,8 @@ void MainWindow::showHomeTab()
     if (m_docTabs) {
         m_docTabs->insertTab(0, QStringLiteral("首页"));
         m_docTabs->setTabClosable(0, false);
+        m_docTabs->setTabIcon(0, QIcon(svgicons::pixmap(QStringLiteral("home"), 14,
+                                                        QColor(0x4E, 0x59, 0x69))));
     }
     if (m_homePage)
         m_homePage->refresh();
@@ -1835,13 +1845,12 @@ bool MainWindow::maybeSaveCanvas(Canvas *canvas)
         return true;
     const QString path = canvas->filePath();
     const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
-    const auto choice = QMessageBox::warning(
+    const auto choice = Dialog::askSave(
         this, QStringLiteral("未保存的修改"),
-        QStringLiteral("文档「%1」有未保存的修改，是否保存？").arg(name),
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-    if (choice == QMessageBox::Cancel)
+        QStringLiteral("文档「%1」有未保存的修改，是否保存？").arg(name));
+    if (choice == Dialog::SaveChoice::Cancel)
         return false;
-    if (choice == QMessageBox::Discard)
+    if (choice == Dialog::SaveChoice::Discard)
         return true;
     const int index = indexOfCanvas(canvas);
     if (index >= 0 && index != m_activeTab)
@@ -1981,8 +1990,7 @@ bool MainWindow::loadTemplateFileInNewTab(const QString &path)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, QStringLiteral("打开失败"),
-                             QStringLiteral("无法读取模板文件"));
+        Dialog::warning(this, QStringLiteral("打开失败"), QStringLiteral("无法读取模板文件"));
         return false;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
@@ -1991,8 +1999,8 @@ bool MainWindow::loadTemplateFileInNewTab(const QString &path)
         return false;
     QString error;
     if (!doc.isObject() || !canvas->loadPageJson(doc.object(), &error)) {
-        QMessageBox::warning(this, QStringLiteral("打开失败"),
-                             error.isEmpty() ? QStringLiteral("模板文件损坏") : error);
+        Dialog::warning(this, QStringLiteral("打开失败"),
+                        error.isEmpty() ? QStringLiteral("模板文件损坏") : error);
         const int idx = indexOfCanvas(canvas);
         if (idx >= 0)
             closeTabAt(idx);
@@ -2082,9 +2090,12 @@ void MainWindow::promptCustomPageSize()
     if (!m_canvas)
         return;
     const QSizeF current = m_canvas->pageSize();
-    QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("自定义页面大小"));
-    auto *form = new QFormLayout(&dialog);
+    Dialog dialog(this);
+    dialog.setTitle(QStringLiteral("自定义页面大小"));
+    dialog.setMinimumWidth(360);
+    auto *form = new QFormLayout;
+    form->setContentsMargins(0, 0, 0, 0);
+    form->setSpacing(10);
     auto *widthSpin = new QDoubleSpinBox(&dialog);
     widthSpin->setRange(100, 10000);
     widthSpin->setDecimals(0);
@@ -2093,12 +2104,11 @@ void MainWindow::promptCustomPageSize()
     heightSpin->setRange(100, 10000);
     heightSpin->setDecimals(0);
     heightSpin->setValue(current.height());
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(QStringLiteral("宽（px）"), widthSpin);
     form->addRow(QStringLiteral("高（px）"), heightSpin);
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.contentLayout()->addLayout(form);
+    dialog.addButton(QStringLiteral("取消"), Dialog::ButtonRole::Secondary);
+    dialog.addButton(QStringLiteral("确定"), Dialog::ButtonRole::Primary);
     if (dialog.exec() != QDialog::Accepted)
         return;
     m_canvas->setPageSize(QSizeF(widthSpin->value(), heightSpin->value()));
@@ -2192,8 +2202,8 @@ void MainWindow::showRecentMenu()
         QAction *action = menu.addAction(QFileInfo(path).fileName() + QStringLiteral("  —  ") + path);
         connect(action, &QAction::triggered, this, [this, path] {
             if (!QFile::exists(path)) {
-                QMessageBox::warning(this, QStringLiteral("打开失败"),
-                                     QStringLiteral("文件不存在：%1").arg(path));
+                Dialog::warning(this, QStringLiteral("打开失败"),
+                                QStringLiteral("文件不存在：%1").arg(path));
                 return;
             }
             openFile(path);
@@ -2238,10 +2248,11 @@ void MainWindow::showTemplateMenu()
     } else if (chosen == saveTemplate) {
         if (!m_canvas)
             return;
-        const QString name = QInputDialog::getText(this, QStringLiteral("保存为模板"),
-                                                   QStringLiteral("模板名称："), QLineEdit::Normal,
-                                                   QStringLiteral("我的模板"));
-        if (name.trimmed().isEmpty())
+        bool nameOk = false;
+        const QString name = Dialog::inputText(this, QStringLiteral("保存为模板"),
+                                               QStringLiteral("模板名称："),
+                                               QStringLiteral("我的模板"), &nameOk);
+        if (!nameOk || name.trimmed().isEmpty())
             return;
         const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                             + QStringLiteral("/templates");
@@ -2249,8 +2260,7 @@ void MainWindow::showTemplateMenu()
         const QString path = dir + QLatin1Char('/') + name.trimmed() + QStringLiteral(".fgpage.json");
         QFile file(path);
         if (!file.open(QIODevice::WriteOnly)) {
-            QMessageBox::warning(this, QStringLiteral("保存失败"),
-                                 QStringLiteral("无法写入模板文件"));
+            Dialog::warning(this, QStringLiteral("保存失败"), QStringLiteral("无法写入模板文件"));
             return;
         }
         file.write(QJsonDocument(DocumentIO::pageToJson(m_canvas->page())).toJson());
@@ -2350,11 +2360,11 @@ void MainWindow::checkAutosaveRecovery()
 {
     if (m_autosavePath.isEmpty() || !QFile::exists(m_autosavePath))
         return;
-    const auto choice = QMessageBox::question(
+    const bool restore = Dialog::confirm(
         this, QStringLiteral("恢复未保存的文档"),
         QStringLiteral("检测到上次异常退出时自动保存的文档，是否恢复？"),
-        QMessageBox::Yes | QMessageBox::No);
-    if (choice != QMessageBox::Yes) {
+        QStringLiteral("恢复"), QStringLiteral("不恢复"));
+    if (!restore) {
         clearAutosave();
         return;
     }
@@ -2457,9 +2467,9 @@ void MainWindow::renamePageAt(int index)
     if (!m_canvas || index < 0 || index >= m_canvas->pageCount())
         return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("重命名页面"),
-                                               QStringLiteral("页面名称："), QLineEdit::Normal,
-                                               m_canvas->pageName(index), &ok);
+    const QString name = Dialog::inputText(this, QStringLiteral("重命名页面"),
+                                           QStringLiteral("页面名称："),
+                                           m_canvas->pageName(index), &ok);
     if (ok && !name.trimmed().isEmpty())
         m_canvas->renamePage(index, name);
 }
@@ -2521,7 +2531,7 @@ bool MainWindow::openFileInNewTab(const QString &path)
     QString error;
     const bool ok = svg ? canvas->loadFromSvg(path, &error) : canvas->loadFromFile(path, &error);
     if (!ok) {
-        QMessageBox::critical(this, QStringLiteral("打开失败"), error);
+        Dialog::error(this, QStringLiteral("打开失败"), error);
         const int idx = indexOfCanvas(canvas);
         if (idx >= 0)
             closeTabAt(idx);
@@ -2545,7 +2555,7 @@ bool MainWindow::saveDocument()
 
     QString error;
     if (!m_canvas->saveToFile(m_canvas->filePath(), &error)) {
-        QMessageBox::critical(this, QStringLiteral("保存失败"), error);
+        Dialog::error(this, QStringLiteral("保存失败"), error);
         return false;
     }
     updateTabLabel(m_canvas);
@@ -2569,7 +2579,7 @@ bool MainWindow::saveDocumentAs()
 
     QString error;
     if (!m_canvas->saveToFile(path, &error)) {
-        QMessageBox::critical(this, QStringLiteral("保存失败"), error);
+        Dialog::error(this, QStringLiteral("保存失败"), error);
         return false;
     }
     addRecentFile(path);
@@ -2594,9 +2604,12 @@ void MainWindow::exportPng()
     if (!m_canvas)
         return;
 
-    QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("导出 PNG"));
-    auto *form = new QFormLayout(&dialog);
+    Dialog dialog(this);
+    dialog.setTitle(QStringLiteral("导出 PNG"));
+    dialog.setMinimumWidth(380);
+    auto *form = new QFormLayout;
+    form->setContentsMargins(0, 0, 0, 0);
+    form->setSpacing(10);
 
     auto *scaleCombo = new QComboBox(&dialog);
     scaleCombo->addItem(QStringLiteral("1x"), 1);
@@ -2614,13 +2627,12 @@ void MainWindow::exportPng()
     auto *backgroundCheck = new QCheckBox(QStringLiteral("包含背景色"), &dialog);
     backgroundCheck->setChecked(true);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(QStringLiteral("倍率"), scaleCombo);
     form->addRow(QStringLiteral("范围"), scopeCombo);
     form->addRow(backgroundCheck);
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.contentLayout()->addLayout(form);
+    dialog.addButton(QStringLiteral("取消"), Dialog::ButtonRole::Secondary);
+    dialog.addButton(QStringLiteral("确定"), Dialog::ButtonRole::Primary);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
@@ -2640,7 +2652,7 @@ void MainWindow::exportPng()
     const Document &doc = m_canvas->document();
     if (scope == 0) {
         if (!ImageExporter::exportPng(m_canvas->page(), path, scale, withBackground, &error)) {
-            QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+            Dialog::error(this, QStringLiteral("导出失败"), error);
             return;
         }
         showTodo(QStringLiteral("已导出 %1").arg(QFileInfo(path).fileName()));
@@ -2655,7 +2667,7 @@ void MainWindow::exportPng()
                                      + info.completeBaseName()
                                      + QStringLiteral("_第%1页.png").arg(i + 1);
             if (!ImageExporter::exportPng(*p, pagePath, scale, withBackground, &error)) {
-                QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+                Dialog::error(this, QStringLiteral("导出失败"), error);
                 return;
             }
             ++okCount;
@@ -2663,7 +2675,7 @@ void MainWindow::exportPng()
         showTodo(QStringLiteral("已导出 %1 个页面 PNG").arg(okCount));
     } else {
         if (!ImageExporter::exportPngLong(doc, path, scale, withBackground, &error)) {
-            QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+            Dialog::error(this, QStringLiteral("导出失败"), error);
             return;
         }
         showTodo(QStringLiteral("已导出长图 %1").arg(QFileInfo(path).fileName()));
@@ -2677,18 +2689,19 @@ void MainWindow::exportPdf()
 
     bool allPages = true;
     if (m_canvas->pageCount() > 1) {
-        QDialog dialog(this);
-        dialog.setWindowTitle(QStringLiteral("导出 PDF"));
-        auto *form = new QFormLayout(&dialog);
+        Dialog dialog(this);
+        dialog.setTitle(QStringLiteral("导出 PDF"));
+        dialog.setMinimumWidth(380);
+        auto *form = new QFormLayout;
+        form->setContentsMargins(0, 0, 0, 0);
+        form->setSpacing(10);
         auto *scopeCombo = new QComboBox(&dialog);
         scopeCombo->addItem(QStringLiteral("全部页面（每页对应 PDF 一页）"), -1);
         scopeCombo->addItem(QStringLiteral("仅当前页面"), m_canvas->currentPage());
         form->addRow(QStringLiteral("范围"), scopeCombo);
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-                                             &dialog);
-        form->addRow(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        dialog.contentLayout()->addLayout(form);
+        dialog.addButton(QStringLiteral("取消"), Dialog::ButtonRole::Secondary);
+        dialog.addButton(QStringLiteral("确定"), Dialog::ButtonRole::Primary);
         if (dialog.exec() != QDialog::Accepted)
             return;
         const int pageIndex = scopeCombo->currentData().toInt();
@@ -2702,7 +2715,7 @@ void MainWindow::exportPdf()
             QString error;
             if (!PdfExporter::exportPdf(m_canvas->document(), path, &error,
                                         m_canvas->currentPage())) {
-                QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+                Dialog::error(this, QStringLiteral("导出失败"), error);
                 return;
             }
             showTodo(QStringLiteral("已导出 %1").arg(QFileInfo(path).fileName()));
@@ -2718,7 +2731,7 @@ void MainWindow::exportPdf()
 
     QString error;
     if (!PdfExporter::exportPdf(m_canvas->document(), path, &error)) {
-        QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+        Dialog::error(this, QStringLiteral("导出失败"), error);
         return;
     }
     showTodo(QStringLiteral("已导出 %1").arg(QFileInfo(path).fileName()));
@@ -2730,7 +2743,7 @@ void MainWindow::copyAsImage()
         return;
     const QImage image = ImageExporter::renderPage(m_canvas->page(), 2, true);
     if (image.isNull()) {
-        QMessageBox::warning(this, QStringLiteral("复制失败"), QStringLiteral("无法生成图片"));
+        Dialog::warning(this, QStringLiteral("复制失败"), QStringLiteral("无法生成图片"));
         return;
     }
     QApplication::clipboard()->setImage(image);
@@ -2750,7 +2763,7 @@ void MainWindow::exportSvg()
 
     QString error;
     if (!SvgExporter::exportSvg(m_canvas->page(), path, &error)) {
-        QMessageBox::critical(this, QStringLiteral("导出失败"), error);
+        Dialog::error(this, QStringLiteral("导出失败"), error);
         return;
     }
     showTodo(QStringLiteral("已导出 %1").arg(QFileInfo(path).fileName()));

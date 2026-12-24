@@ -15,9 +15,15 @@
         <file alias="icons/ui/check-white.svg">icons/ui/check-white.svg</file>
         <file alias="icons/ui/chevron-down.svg">icons/ui/chevron-down.svg</file>
         <file alias="icons/ui/clock.svg">icons/ui/clock.svg</file>
+        <file alias="icons/ui/close.svg">icons/ui/close.svg</file>
         <file alias="icons/ui/cloud.svg">icons/ui/cloud.svg</file>
         <file alias="icons/ui/collab.svg">icons/ui/collab.svg</file>
         <file alias="icons/ui/connector.svg">icons/ui/connector.svg</file>
+        <file alias="icons/ui/dialog-error.svg">icons/ui/dialog-error.svg</file>
+        <file alias="icons/ui/dialog-info.svg">icons/ui/dialog-info.svg</file>
+        <file alias="icons/ui/dialog-question.svg">icons/ui/dialog-question.svg</file>
+        <file alias="icons/ui/dialog-success.svg">icons/ui/dialog-success.svg</file>
+        <file alias="icons/ui/dialog-warning.svg">icons/ui/dialog-warning.svg</file>
         <file alias="icons/ui/distribute-h.svg">icons/ui/distribute-h.svg</file>
         <file alias="icons/ui/distribute-v.svg">icons/ui/distribute-v.svg</file>
         <file alias="icons/ui/document.svg">icons/ui/document.svg</file>
@@ -25,6 +31,7 @@
         <file alias="icons/ui/fit.svg">icons/ui/fit.svg</file>
         <file alias="icons/ui/grid.svg">icons/ui/grid.svg</file>
         <file alias="icons/ui/group.svg">icons/ui/group.svg</file>
+        <file alias="icons/ui/home.svg">icons/ui/home.svg</file>
         <file alias="icons/ui/image.svg">icons/ui/image.svg</file>
         <file alias="icons/ui/import.svg">icons/ui/import.svg</file>
         <file alias="icons/ui/italic.svg">icons/ui/italic.svg</file>
@@ -35,6 +42,7 @@
         <file alias="icons/ui/line-color.svg">icons/ui/line-color.svg</file>
         <file alias="icons/ui/new.svg">icons/ui/new.svg</file>
         <file alias="icons/ui/open.svg">icons/ui/open.svg</file>
+        <file alias="icons/ui/plus.svg">icons/ui/plus.svg</file>
         <file alias="icons/ui/property.svg">icons/ui/property.svg</file>
         <file alias="icons/ui/redo.svg">icons/ui/redo.svg</file>
         <file alias="icons/ui/refresh.svg">icons/ui/refresh.svg</file>

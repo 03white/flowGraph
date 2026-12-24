@@ -45,6 +45,7 @@ const char *kHomeStyle = R"(
 QWidget#HomePage { background: #FFFFFF; }
 QWidget#HomeSide { background: #FFFFFF; border-right: 1px solid #EEF0F3; }
 QWidget#HomeMain { background: #FFFFFF; }
+QWidget#HomeScrollContent { background: transparent; border: none; }
 QLabel#HomeBrand { color: #1F2329; font-size: 18px; font-weight: 700; }
 QLabel#HomeSideFooter { color: #A2A7AF; font-size: 11px; }
 QPushButton#HomeNewBtn {
@@ -206,6 +207,7 @@ HomePage::HomePage(QWidget *parent)
     // ---------------- 右侧内容区 ----------------
     auto *main = new QWidget(this);
     main->setObjectName(QStringLiteral("HomeMain"));
+    main->setAttribute(Qt::WA_StyledBackground, true);
     auto *mainLayout = new QVBoxLayout(main);
     mainLayout->setContentsMargins(24, 16, 24, 16);
     mainLayout->setSpacing(12);
@@ -251,7 +253,7 @@ HomePage::HomePage(QWidget *parent)
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *content = new QWidget(scroll);
-    content->setObjectName(QStringLiteral("HomeMain"));
+    content->setObjectName(QStringLiteral("HomeScrollContent"));
     m_contentLayout = new QVBoxLayout(content);
     m_contentLayout->setContentsMargins(0, 0, 4, 0);
     m_contentLayout->setSpacing(8);

@@ -223,7 +223,6 @@ private:
     IconButton *m_redoButton = nullptr;
 
     QLabel *m_statChars = nullptr;
-    QLabel *m_homeStatusLabel = nullptr;
     QLabel *m_hintLabel = nullptr;
     class QTimer *m_hintTimer = nullptr;
     QLabel *m_statShapes = nullptr;

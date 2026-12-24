@@ -1,14 +1,15 @@
 #pragma once
 
+#include "Dialog.h"
+
 #include <QColor>
-#include <QDialog>
 
 class QLineEdit;
 class QLabel;
 class QCheckBox;
 
 // 颜色选择对话框：系统色板 + 最近使用 + Hex 输入 + 无填充（透明）。
-class ColorPickerDialog : public QDialog
+class ColorPickerDialog : public Dialog
 {
     Q_OBJECT
 

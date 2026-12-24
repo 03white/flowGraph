@@ -1,7 +1,6 @@
 #include "ColorPickerDialog.h"
 
 #include <QCheckBox>
-#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -31,16 +30,14 @@ const int kRecentMax = 8;
 
 ColorPickerDialog::ColorPickerDialog(const QString &title, const QColor &initial,
                                      bool allowTransparent, QWidget *parent)
-    : QDialog(parent)
+    : Dialog(parent)
     , m_color(initial)
     , m_allowTransparent(allowTransparent)
 {
-    setWindowTitle(title);
-    setMinimumWidth(330);
+    setTitle(title);
+    setMinimumWidth(360);
 
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(10);
+    auto *layout = contentLayout();
 
     auto *paletteLabel = new QLabel(QStringLiteral("系统色板"), this);
     paletteLabel->setStyleSheet(QStringLiteral("color:#4E5969;font-size:12px;"));
@@ -115,10 +112,8 @@ ColorPickerDialog::ColorPickerDialog(const QString &title, const QColor &initial
     previewRow->addStretch(1);
     layout->addLayout(previewRow);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    addButton(QStringLiteral("取消"), ButtonRole::Secondary);
+    addButton(QStringLiteral("确定"), ButtonRole::Primary);
 
     connect(m_hexEdit, &QLineEdit::textEdited, this, [this] { acceptFromHex(); });
     connect(m_transparentCheck, &QCheckBox::toggled, this, [this](bool on) {

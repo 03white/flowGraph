@@ -1,8 +1,15 @@
 #include "DocumentTabBar.h"
 
+#include "ContextMenu.h"
+#include "IconButton.h"
+#include "SvgIcon.h"
+
+#include <QAction>
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QMouseEvent>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTabBar>
@@ -10,7 +17,6 @@
 
 namespace {
 
-// QTabBar 子类：跟踪 hover，并在 hover / 选中标签底部左右两侧补绘 Chrome 式外扩粘着脚
 class DocTabBar : public QTabBar
 {
 public:
@@ -23,70 +29,40 @@ public:
     QSize sizeHint() const override
     {
         QSize s = QTabBar::sizeHint();
-        s.rwidth() += 6;
+        s.rwidth() += 12;
         return s;
     }
 
 protected:
-    void mouseMoveEvent(QMouseEvent *event) override
+    QSize tabSizeHint(int index) const override
     {
-        const int index = tabAt(event->position().toPoint());
-        if (index != m_hover) {
-            m_hover = index;
-            update();
-        }
-        QTabBar::mouseMoveEvent(event);
+        QSize s = QTabBar::tabSizeHint(index);
+        const int h = height() > 0 ? height() : 42;
+        s.setHeight(qMax(24, h - 6));
+        return s;
     }
-
-    void leaveEvent(QEvent *event) override
-    {
-        if (m_hover != -1) {
-            m_hover = -1;
-            update();
-        }
-        QTabBar::leaveEvent(event);
-    }
-
-    void paintEvent(QPaintEvent *event) override
-    {
-        QTabBar::paintEvent(event);
-        const int current = currentIndex();
-        auto drawFlare = [this](int index, const QColor &color) {
-            if (index < 0 || index >= count())
-                return;
-            const QRect r = tabRect(index);
-            if (r.isEmpty())
-                return;
-            const qreal bottom = r.bottom() + 0.5;
-            const qreal flare = 5.0;
-            QPainter p(this);
-            p.setRenderHint(QPainter::Antialiasing, true);
-            p.setPen(Qt::NoPen);
-            p.setBrush(color);
-
-            QPainterPath left;
-            left.moveTo(r.left(), bottom - flare);
-            left.quadTo(r.left(), bottom, r.left() - flare, bottom);
-            left.lineTo(r.left(), bottom);
-            left.closeSubpath();
-            p.drawPath(left);
-
-            QPainterPath right;
-            right.moveTo(r.right() + 1, bottom - flare);
-            right.quadTo(r.right() + 1, bottom, r.right() + 1 + flare, bottom);
-            right.lineTo(r.right() + 1, bottom);
-            right.closeSubpath();
-            p.drawPath(right);
-        };
-        if (m_hover >= 0 && m_hover != current)
-            drawFlare(m_hover, QColor(0xF4, 0xF5, 0xF7));
-        if (current >= 0)
-            drawFlare(current, QColor(0xFF, 0xFF, 0xFF));
-    }
-
-private:
-    int m_hover = -1;
 };
+
+// 标签融合背景路径：顶部圆角 + 底部左右向外延展（Chrome 粘着脚），底部延伸到标题栏下沿
+QPainterPath tabShapePath(const QRect &tab, qreal titleBarHeight, qreal topInset = 8.0,
+                          qreal radius = 7.0, qreal flare = 8.0)
+{
+    const qreal x0 = tab.left();
+    const qreal x1 = tab.right() + 1.0;
+    const qreal top = tab.top() + topInset;
+    const qreal bottom = titleBarHeight + 2.0; // 略超出底部，由控件边界裁剪保证底边完全填充
+    QPainterPath path;
+    path.moveTo(x0 + radius, top);
+    path.quadTo(x0, top, x0, top + radius);
+    path.lineTo(x0, bottom - flare);
+    path.quadTo(x0, bottom, x0 - flare, bottom);
+    path.lineTo(x1 + flare, bottom);
+    path.quadTo(x1, bottom, x1, bottom - flare);
+    path.lineTo(x1, top + radius);
+    path.quadTo(x1, top, x1 - radius, top);
+    path.closeSubpath();
+    return path;
+}
 
 } // namespace
 
@@ -97,7 +73,7 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     setAttribute(Qt::WA_StyledBackground, true);
 
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(6, 0, 2, 0);
+    layout->setContentsMargins(8, 0, 4, 0);
     layout->setSpacing(2);
 
     m_tabs = new DocTabBar(this);
@@ -109,26 +85,57 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     m_tabs->setElideMode(Qt::ElideRight);
     m_tabs->setUsesScrollButtons(true);
     m_tabs->setFocusPolicy(Qt::NoFocus);
-    m_tabs->setFixedHeight(36);
+    m_tabs->setFixedHeight(42);
+    m_tabs->setIconSize(QSize(14, 14));
     m_tabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tabs->setMouseTracking(true);
     m_tabs->installEventFilter(this);
     layout->addWidget(m_tabs);
 
     m_addButton = new QToolButton(this);
     m_addButton->setObjectName(QStringLiteral("DocTabAddButton"));
-    m_addButton->setText(QStringLiteral("+"));
-    m_addButton->setToolTip(QStringLiteral("新建标签页 (Ctrl+N)"));
+    m_addButton->setText(QStringLiteral("新建流程图"));
+    m_addButton->setIcon(QIcon(svgicons::pixmap(QStringLiteral("plus"), 12,
+                                                svgicons::normalColor())));
+    m_addButton->setIconSize(QSize(12, 12));
+    m_addButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_addButton->setToolTip(QStringLiteral("新建流程图（下拉选择空白尺寸或模板，Ctrl+N 直接新建）"));
     m_addButton->setCursor(Qt::PointingHandCursor);
     m_addButton->setFocusPolicy(Qt::NoFocus);
-    m_addButton->setFixedSize(24, 24);
-    layout->addWidget(m_addButton, 0, Qt::AlignVCenter);
+    m_addButton->setFixedHeight(34);
+    m_addButton->setPopupMode(QToolButton::InstantPopup);
+    m_addButton->installEventFilter(this);
+
+    auto *menu = new ContextMenu(m_addButton);
+    QAction *blankA4L = menu->addAction(QStringLiteral("空白流程图（A4 横向）"));
+    QAction *blankA4P = menu->addAction(QStringLiteral("空白流程图（A4 纵向）"));
+    QAction *blankA3L = menu->addAction(QStringLiteral("空白流程图（A3 横向）"));
+    menu->addSeparator();
+    QAction *tpl1 = menu->addAction(QStringLiteral("基本业务流程图"));
+    QAction *tpl2 = menu->addAction(QStringLiteral("审批流"));
+    QAction *tpl3 = menu->addAction(QStringLiteral("系统架构图"));
+    connect(blankA4L, &QAction::triggered, this,
+            [this] { emit newBlankRequested(QStringLiteral("A4-landscape")); });
+    connect(blankA4P, &QAction::triggered, this,
+            [this] { emit newBlankRequested(QStringLiteral("A4-portrait")); });
+    connect(blankA3L, &QAction::triggered, this,
+            [this] { emit newBlankRequested(QStringLiteral("A3-landscape")); });
+    connect(tpl1, &QAction::triggered, this, [this] { emit newTemplateRequested(0); });
+    connect(tpl2, &QAction::triggered, this, [this] { emit newTemplateRequested(1); });
+    connect(tpl3, &QAction::triggered, this, [this] { emit newTemplateRequested(2); });
+    m_addButton->setMenu(menu);
+    m_addButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+    layout->addWidget(m_addButton, 0, Qt::AlignBottom);
     layout->addStretch(1);
 
     connect(m_addButton, &QToolButton::clicked, this, &DocumentTabBar::addRequested);
     connect(m_tabs, &QTabBar::currentChanged, this, &DocumentTabBar::currentChanged);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int) { update(); });
     connect(m_tabs, &QTabBar::tabCloseRequested, this, &DocumentTabBar::closeRequested);
     connect(m_tabs, &QTabBar::tabMoved, this, &DocumentTabBar::tabMoveRequested);
+    connect(m_tabs, &QTabBar::tabMoved, this, [this](int, int) { update(); });
     connect(m_tabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int index = m_tabs->tabAt(pos);
         emit contextMenuRequested(index, m_tabs->mapToGlobal(pos));
@@ -153,14 +160,13 @@ void DocumentTabBar::installCloseButton(int index)
 {
     if (index < 0 || index >= m_tabs->count())
         return;
-    auto *button = new QToolButton(m_tabs);
-    button->setObjectName(QStringLiteral("DocTabCloseButton"));
-    button->setText(QStringLiteral("×"));
+    auto *button = new IconButton(m_tabs);
+    button->setIconName(QStringLiteral("close"), 12);
     button->setToolTip(QStringLiteral("关闭标签 (Ctrl+W)"));
     button->setCursor(Qt::PointingHandCursor);
     button->setFocusPolicy(Qt::NoFocus);
-    button->setFixedSize(16, 16);
-    connect(button, &QToolButton::clicked, this, [this, button] {
+    button->setFixedSize(18, 18);
+    connect(button, &IconButton::clicked, this, [this, button] {
         for (int i = 0; i < m_tabs->count(); ++i) {
             if (m_tabs->tabButton(i, QTabBar::RightSide) == button) {
                 emit closeRequested(i);
@@ -201,27 +207,89 @@ void DocumentTabBar::setTabLabel(int index, const QString &title, const QString 
     m_tabs->setTabToolTip(index, tooltip.isEmpty() ? title : tooltip);
 }
 
+void DocumentTabBar::setTabIcon(int index, const QIcon &icon)
+{
+    if (index < 0 || index >= m_tabs->count())
+        return;
+    m_tabs->setTabIcon(index, icon);
+}
+
 void DocumentTabBar::setTabClosable(int index, bool closable)
 {
     if (index < 0 || index >= m_tabs->count())
         return;
-    if (closable)
+    if (closable) {
         installCloseButton(index);
-    else
+    } else {
         m_tabs->setTabButton(index, QTabBar::RightSide, nullptr);
+    }
 }
 
 bool DocumentTabBar::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == m_tabs && event->type() == QEvent::MouseButtonRelease) {
-        auto *mouseEvent = static_cast<QMouseEvent *>(event);
-        if (mouseEvent->button() == Qt::MiddleButton) {
+    if (watched == m_addButton) {
+        if (event->type() == QEvent::Enter) {
+            m_addHover = true;
+            update();
+        } else if (event->type() == QEvent::Leave) {
+            m_addHover = false;
+            update();
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+    if (watched == m_tabs) {
+        if (event->type() == QEvent::MouseMove) {
+            auto *mouseEvent = static_cast<QMouseEvent *>(event);
             const int index = m_tabs->tabAt(mouseEvent->position().toPoint());
-            if (index >= 0) {
-                emit closeRequested(index);
-                return true;
+            if (index != m_hoverIndex) {
+                m_hoverIndex = index;
+                update();
+            }
+        } else if (event->type() == QEvent::Leave) {
+            if (m_hoverIndex != -1) {
+                m_hoverIndex = -1;
+                update();
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            auto *mouseEvent = static_cast<QMouseEvent *>(event);
+            if (mouseEvent->button() == Qt::MiddleButton) {
+                const int index = m_tabs->tabAt(mouseEvent->position().toPoint());
+                if (index >= 0) {
+                    emit closeRequested(index);
+                    return true;
+                }
             }
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void DocumentTabBar::paintEvent(QPaintEvent *event)
+{
+    QWidget::paintEvent(event);
+    if (!m_tabs)
+        return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(Qt::NoPen);
+
+    const auto drawTab = [&](int index, const QColor &color) {
+        if (index < 0 || index >= m_tabs->count())
+            return;
+        QRect tab = m_tabs->tabRect(index);
+        tab.translate(m_tabs->pos());
+        if (tab.isEmpty() || !tab.intersects(rect()))
+            return;
+        p.setBrush(color);
+        p.drawPath(tabShapePath(tab, height()));
+    };
+
+    if (m_hoverIndex >= 0 && m_hoverIndex != m_tabs->currentIndex())
+        drawTab(m_hoverIndex, QColor(0xF8, 0xF9, 0xFA));
+    if (m_addHover && m_addButton) {
+        const QRect br = m_addButton->geometry();
+        p.setBrush(QColor(0xF8, 0xF9, 0xFA));
+        p.drawPath(tabShapePath(br, height(), 0.0));
+    }
+    drawTab(m_tabs->currentIndex(), QColor(0xFF, 0xFF, 0xFF));
 }

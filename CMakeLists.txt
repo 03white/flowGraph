@@ -59,6 +59,8 @@ set(FLOWGRAPH_SOURCES
     src/render/PageRenderer.cpp
     src/component/ContextMenu.h
     src/component/ContextMenu.cpp
+    src/component/Dialog.h
+    src/component/Dialog.cpp
     src/component/SvgIcon.h
     src/component/SvgIcon.cpp
     src/component/Card.h

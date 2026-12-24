@@ -158,18 +158,14 @@ void FramelessWindow::buildTitleBar()
     m_titleBar = new QWidget(this);
     m_titleBar->setObjectName(QStringLiteral("TitleBar"));
     m_titleBar->setAttribute(Qt::WA_StyledBackground, true);
-    m_titleBar->setFixedHeight(36);
+    m_titleBar->setFixedHeight(42);
     m_titleBar->setStyleSheet(QStringLiteral(
         "QWidget#TitleBar { background: #EDEFF2; }"
         "QWidget#TitleBar QLabel { color: #1F2329; font-size: 13px; }"));
 
     auto *layout = new QHBoxLayout(m_titleBar);
-    layout->setContentsMargins(12, 0, 0, 0);
-    layout->setSpacing(8);
-
-    auto *icon = new QLabel(m_titleBar);
-    icon->setPixmap(windowIcon().pixmap(16, 16));
-    layout->addWidget(icon);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
 
     m_titleLabel = new QLabel(windowTitle(), m_titleBar);
     m_titleLabel->setObjectName(QStringLiteral("TitleLabel"));
