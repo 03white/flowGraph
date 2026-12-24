@@ -19,6 +19,8 @@ public:
     explicit FramelessWindow(QWidget *parent = nullptr);
     // 在自绘标题栏中嵌入自定义内容（如多文档标签条）；macOS 原生标题栏为空实现
     void setTitleBarContent(QWidget *widget);
+    // 登录页等无文档标签场景：Windows 标题栏显示窗口标题文字，macOS 为空实现
+    void setTitleBarLabelVisible(bool visible);
 
 protected:
 #ifdef Q_OS_WIN

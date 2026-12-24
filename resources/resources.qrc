@@ -28,6 +28,10 @@
         <file alias="icons/ui/distribute-v.svg">icons/ui/distribute-v.svg</file>
         <file alias="icons/ui/document.svg">icons/ui/document.svg</file>
         <file alias="icons/ui/empty-files.svg">icons/ui/empty-files.svg</file>
+        <file alias="icons/ui/eye.svg">icons/ui/eye.svg</file>
+        <file alias="icons/ui/eye-off.svg">icons/ui/eye-off.svg</file>
+        <file alias="icons/ui/lock.svg">icons/ui/lock.svg</file>
+        <file alias="icons/ui/user.svg">icons/ui/user.svg</file>
         <file alias="icons/ui/fit.svg">icons/ui/fit.svg</file>
         <file alias="icons/ui/grid.svg">icons/ui/grid.svg</file>
         <file alias="icons/ui/group.svg">icons/ui/group.svg</file>

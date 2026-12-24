@@ -14,7 +14,9 @@
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QTimer>
 #include <QToolButton>
 
@@ -615,6 +617,22 @@ void runSelfTest(MainWindow &window)
     window.setPropertyPanelOpen(false, false);
     window.resize(1440, 900);
     QApplication::processEvents();
+
+    // 23. 登录页：显示、表单校验、演示登录进入主界面
+    window.showLoginPage();
+    QApplication::processEvents();
+    check(window.isLoginVisible(), QStringLiteral("显示登录页"));
+    const QList<QLineEdit *> loginInputs =
+        window.findChildren<QLineEdit *>(QStringLiteral("LoginInput"));
+    QPushButton *loginBtn = window.findChild<QPushButton *>(QStringLiteral("LoginBtn"));
+    check(loginInputs.size() == 2 && loginBtn != nullptr, QStringLiteral("登录页表单控件存在"));
+    if (loginInputs.size() == 2 && loginBtn) {
+        loginInputs.at(0)->setText(QStringLiteral("demo"));
+        loginInputs.at(1)->setText(QStringLiteral("123456"));
+        loginBtn->click();
+        QApplication::processEvents();
+        check(!window.isLoginVisible(), QStringLiteral("登录后进入主界面"));
+    }
 }
 
 } // namespace
@@ -629,7 +647,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("FlowGraph"));
     app.setApplicationDisplayName(QStringLiteral("流程图"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.2.1"));
+    app.setApplicationVersion(QStringLiteral("1.3.0"));
     applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 
@@ -653,14 +671,22 @@ int main(int argc, char *argv[])
     // 命令行传入文件时直接打开文件标签，不显示首页
     MainWindow window(nullptr, openPath.isEmpty());
     // 开发/自动化参数需要直接操作画布：跳过首页，先建一个空白文档标签
+    const bool forceHome = args.contains(QStringLiteral("--home"));
+    const bool wantLogin = args.contains(QStringLiteral("--login"));
     const bool devNeedsCanvas =
         args.contains(QStringLiteral("--selftest")) || args.contains(QStringLiteral("--demo"))
         || args.contains(QStringLiteral("--screenshot")) || args.contains(QStringLiteral("--conn"))
         || args.contains(QStringLiteral("--property")) || args.indexOf(QStringLiteral("--tab")) > 0
         || args.indexOf(QStringLiteral("--size")) > 0;
-    if (devNeedsCanvas && (openPath.isEmpty() || args.contains(QStringLiteral("--selftest"))))
+    if (devNeedsCanvas && !forceHome && !wantLogin
+        && (openPath.isEmpty() || args.contains(QStringLiteral("--selftest"))))
         window.newBlankDocument();
     app.installEventFilter(new FileOpenHandler(&window));
+    // 正常启动先显示登录页；开发/自动化参数（--selftest/--demo/--screenshot/--home 等）
+    // 默认跳过登录，保持既有自测与截图行为；--login 可强制显示登录页用于截图/调试。
+    const bool showLogin = wantLogin || (!devNeedsCanvas && !forceHome);
+    if (showLogin)
+        window.showLoginPage();
     window.show();
     window.raise();
     window.activateWindow();

@@ -22,6 +22,38 @@
 
 namespace {
 
+// 用固定高度容器 + 手动几何排布"新建/打开"按钮：
+// 避免 macOS 下 QPushButton 样式表与 QVBoxLayout 缓存高度不一致导致两按钮贴合/重叠。
+class ActionButtonBox : public QWidget
+{
+public:
+    ActionButtonBox(QPushButton *newBtn, QPushButton *openBtn, QWidget *parent)
+        : QWidget(parent)
+        , m_newBtn(newBtn)
+        , m_openBtn(openBtn)
+    {
+        m_newBtn->setParent(this);
+        m_openBtn->setParent(this);
+        setFixedHeight(kNewHeight + kGap + kOpenHeight);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        const int w = width();
+        m_newBtn->setGeometry(0, 0, w, kNewHeight);
+        m_openBtn->setGeometry(0, kNewHeight + kGap, w, kOpenHeight);
+    }
+
+private:
+    static constexpr int kNewHeight = 36;
+    static constexpr int kOpenHeight = 34;
+    static constexpr int kGap = 8;
+    QPushButton *m_newBtn = nullptr;
+    QPushButton *m_openBtn = nullptr;
+};
+
 void clearLayout(QLayout *layout)
 {
     if (!layout)
@@ -42,27 +74,27 @@ void clearLayout(QLayout *layout)
 }
 
 const char *kHomeStyle = R"(
-QWidget#HomePage { background: #FFFFFF; }
-QWidget#HomeSide { background: #FFFFFF; border-right: 1px solid #EEF0F3; }
-QWidget#HomeMain { background: #FFFFFF; }
+QWidget#HomePage { background: #F5F6F8; }
+QWidget#HomeSide { background: #FFFFFF; border-right: 1px solid #E8EBF0; }
+QWidget#HomeMain { background: #F5F6F8; }
 QWidget#HomeScrollContent { background: transparent; border: none; }
 QLabel#HomeBrand { color: #1F2329; font-size: 18px; font-weight: 700; }
 QLabel#HomeSideFooter { color: #A2A7AF; font-size: 11px; }
 QPushButton#HomeNewBtn {
-    background: #3668D8; color: #FFFFFF; border: none; border-radius: 8px;
-    font-size: 14px; font-weight: 600;
+    background: #4A7AF0; color: #FFFFFF; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 600; padding: 0;
 }
-QPushButton#HomeNewBtn:hover { background: #2C57BE; }
+QPushButton#HomeNewBtn:hover { background: #3E6CE0; }
 QPushButton#HomeOpenBtn {
     background: #FFFFFF; color: #3668D8; border: 1px solid #D6E2FF; border-radius: 8px;
-    font-size: 13px;
+    font-size: 13px; padding: 0;
 }
 QPushButton#HomeOpenBtn:hover { background: #F5F8FF; border-color: #3668D8; }
 QLineEdit#HomeSearch {
-    background: #F7F8FA; color: #1F2329; border: 1px solid transparent; border-radius: 10px;
+    background: #FFFFFF; color: #1F2329; border: 1px solid #E5E6EB; border-radius: 10px;
     padding: 5px 10px; font-size: 13px; min-height: 24px;
 }
-QLineEdit#HomeSearch:hover { background: #FFFFFF; border-color: #E5E6EB; }
+QLineEdit#HomeSearch:hover { background: #FFFFFF; border-color: #C9CDD4; }
 QLineEdit#HomeSearch:focus { background: #FFFFFF; border-color: #3668D8; }
 QLabel#HomeSectionTitle { color: #1F2329; font-size: 16px; font-weight: 600; }
 QLabel#HomeSectionCount { color: #86909C; font-size: 12px; }
@@ -114,9 +146,9 @@ HomePage::HomePage(QWidget *parent)
     auto *side = new QWidget(this);
     side->setObjectName(QStringLiteral("HomeSide"));
     side->setAttribute(Qt::WA_StyledBackground, true);
-    side->setFixedWidth(188);
+    side->setFixedWidth(232);
     auto *sideLayout = new QVBoxLayout(side);
-    sideLayout->setContentsMargins(12, 16, 12, 12);
+    sideLayout->setContentsMargins(14, 16, 14, 12);
     sideLayout->setSpacing(8);
 
     auto *brandRow = new QHBoxLayout();
@@ -139,27 +171,25 @@ HomePage::HomePage(QWidget *parent)
     auto *newBtn = new QPushButton(QStringLiteral("＋  新建"), side);
     newBtn->setObjectName(QStringLiteral("HomeNewBtn"));
     newBtn->setCursor(Qt::PointingHandCursor);
-    newBtn->setFixedHeight(36);
     newBtn->setToolTip(QStringLiteral("新建空白流程图（A4 横向）"));
     connect(newBtn, &QPushButton::clicked, this, [this] {
         emit newBlankRequested(QStringLiteral("A4-landscape"));
     });
-    sideLayout->addWidget(newBtn);
 
     auto *openBtn = new QPushButton(QStringLiteral(" 打开"), side);
     openBtn->setObjectName(QStringLiteral("HomeOpenBtn"));
     openBtn->setCursor(Qt::PointingHandCursor);
-    openBtn->setFixedHeight(34);
     openBtn->setIcon(QIcon(svgicons::pixmap(QStringLiteral("open"), 16, svgicons::activeColor())));
     openBtn->setIconSize(QSize(16, 16));
     connect(openBtn, &QPushButton::clicked, this, &HomePage::openRequested);
-    sideLayout->addWidget(openBtn);
+    sideLayout->addWidget(new ActionButtonBox(newBtn, openBtn, side));
     sideLayout->addSpacing(8);
 
     auto makeNav = [this, side](const QString &icon, const QString &text, Section section) {
         auto *button = new IconButton(side);
         button->setIconName(icon, 16);
         button->setLabel(text);
+        button->setQuietSelection(true);
         button->setCheckable(true);
         button->setFixedHeight(34);
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -198,7 +228,7 @@ HomePage::HomePage(QWidget *parent)
     sideLayout->addWidget(navBox);
     sideLayout->addStretch(1);
 
-    auto *footer = new QLabel(QStringLiteral("FlowGraph 1.2.1\n本地流程图工具"), side);
+    auto *footer = new QLabel(QStringLiteral("FlowGraph 1.3.0\n本地流程图工具"), side);
     footer->setObjectName(QStringLiteral("HomeSideFooter"));
     footer->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     sideLayout->addWidget(footer);

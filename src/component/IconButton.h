@@ -17,6 +17,8 @@ public:
     void setIconName(const QString &name, int size = 16);
     void setLabel(const QString &label);
     void setLabelFont(const QFont &font);
+    // 首页导航样式：hover/选中共用同一底色，文字与图标颜色保持不变
+    void setQuietSelection(bool quiet);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
@@ -36,4 +38,5 @@ private:
     QString m_label;
     QFont m_labelFont;
     bool m_hover = false;
+    bool m_quietSelection = false;
 };

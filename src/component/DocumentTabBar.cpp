@@ -29,9 +29,16 @@ public:
     QSize sizeHint() const override
     {
         QSize s = QTabBar::sizeHint();
-        s.rwidth() += 12;
+        if (count() > 0) {
+            int total = 0;
+            for (int i = 0; i < count(); ++i)
+                total += tabSizeHint(i).width();
+            s.setWidth(total);
+        }
         return s;
     }
+
+    QSize minimumSizeHint() const override { return sizeHint(); }
 
 protected:
     QSize tabSizeHint(int index) const override
@@ -73,8 +80,9 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     setAttribute(Qt::WA_StyledBackground, true);
 
     auto *layout = new QHBoxLayout(this);
+    // 首标签左缘固定 8px；标签条宽度按实际标签总宽计算，按钮紧跟最后标签无额外间隔
     layout->setContentsMargins(8, 0, 4, 0);
-    layout->setSpacing(2);
+    layout->setSpacing(0);
 
     m_tabs = new DocTabBar(this);
     m_tabs->setObjectName(QStringLiteral("DocTabs"));
@@ -87,7 +95,7 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     m_tabs->setFocusPolicy(Qt::NoFocus);
     m_tabs->setFixedHeight(42);
     m_tabs->setIconSize(QSize(14, 14));
-    m_tabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    m_tabs->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->setMouseTracking(true);
     m_tabs->installEventFilter(this);
@@ -147,6 +155,8 @@ void DocumentTabBar::addTab(const QString &title)
     const int index = m_tabs->addTab(title);
     m_tabs->setTabToolTip(index, title);
     installCloseButton(index);
+    m_tabs->updateGeometry();
+    update();
 }
 
 void DocumentTabBar::insertTab(int index, const QString &title)
@@ -154,6 +164,8 @@ void DocumentTabBar::insertTab(int index, const QString &title)
     m_tabs->insertTab(index, title);
     m_tabs->setTabToolTip(index, title);
     installCloseButton(index);
+    m_tabs->updateGeometry();
+    update();
 }
 
 void DocumentTabBar::installCloseButton(int index)
@@ -179,8 +191,11 @@ void DocumentTabBar::installCloseButton(int index)
 
 void DocumentTabBar::removeTab(int index)
 {
-    if (index >= 0 && index < m_tabs->count())
+    if (index >= 0 && index < m_tabs->count()) {
         m_tabs->removeTab(index);
+        m_tabs->updateGeometry();
+        update();
+    }
 }
 
 void DocumentTabBar::setCurrentIndex(int index)
@@ -205,6 +220,8 @@ void DocumentTabBar::setTabLabel(int index, const QString &title, const QString 
         return;
     m_tabs->setTabText(index, title);
     m_tabs->setTabToolTip(index, tooltip.isEmpty() ? title : tooltip);
+    m_tabs->updateGeometry();
+    update();
 }
 
 void DocumentTabBar::setTabIcon(int index, const QIcon &icon)
@@ -277,7 +294,7 @@ void DocumentTabBar::paintEvent(QPaintEvent *event)
         if (index < 0 || index >= m_tabs->count())
             return;
         QRect tab = m_tabs->tabRect(index);
-        tab.translate(m_tabs->pos());
+        tab.translate(m_tabs->mapTo(this, QPoint(0, 0)));
         if (tab.isEmpty() || !tab.intersects(rect()))
             return;
         p.setBrush(color);

@@ -58,6 +58,14 @@ void IconButton::setLabelFont(const QFont &font)
     update();
 }
 
+void IconButton::setQuietSelection(bool quiet)
+{
+    if (m_quietSelection == quiet)
+        return;
+    m_quietSelection = quiet;
+    update();
+}
+
 int IconButton::iconWidth() const
 {
     if (!m_iconName.isEmpty())
@@ -85,7 +93,13 @@ void IconButton::paintEvent(QPaintEvent *event)
 
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     p.setPen(Qt::NoPen);
-    if (isChecked()) {
+    if (m_quietSelection) {
+        // hover 与选中态使用同一背景色，不随点击再切换颜色
+        if ((m_hover || isChecked()) && isEnabled()) {
+            p.setBrush(kHover);
+            p.drawRoundedRect(r, 6, 6);
+        }
+    } else if (isChecked()) {
         p.setBrush(kChecked);
         p.drawRoundedRect(r, 6, 6);
     } else if (m_hover && isEnabled()) {
@@ -102,6 +116,8 @@ void IconButton::paintEvent(QPaintEvent *event)
         QColor iconColor = svgicons::normalColor();
         if (!isEnabled())
             iconColor = svgicons::disabledColor();
+        else if (m_quietSelection)
+            iconColor = svgicons::normalColor();
         else if (isChecked())
             iconColor = svgicons::activeColor();
         else if (m_hover)
@@ -120,7 +136,11 @@ void IconButton::paintEvent(QPaintEvent *event)
 
     if (!m_label.isEmpty()) {
         p.setFont(m_labelFont);
-        p.setPen(!isEnabled() ? kDisabledInk : (isChecked() ? kAccent : kInk));
+        const QColor labelColor = !isEnabled()
+                                      ? kDisabledInk
+                                      : (m_quietSelection ? kInk
+                                                          : (isChecked() ? kAccent : kInk));
+        p.setPen(labelColor);
         p.drawText(QRectF(x, 0, width() - x - 6, height()),
                    Qt::AlignVCenter | Qt::AlignLeft, m_label);
     }

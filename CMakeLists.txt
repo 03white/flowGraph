@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 
-project(FlowGraph VERSION 1.2.1 LANGUAGES CXX)
+project(FlowGraph VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -91,6 +91,8 @@ set(FLOWGRAPH_SOURCES
     src/ui/Canvas.cpp
     src/view/HomePage.h
     src/view/HomePage.cpp
+    src/view/LoginPage.h
+    src/view/LoginPage.cpp
     src/view/MainWindow.h
     src/view/MainWindow.cpp
     resources/resources.qrc

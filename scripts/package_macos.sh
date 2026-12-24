@@ -21,7 +21,7 @@ CONFIGURE_PRESET="${PRESET%-release}"
 CONFIGURE_PRESET="${CONFIGURE_PRESET%-debug}"
 
 VERSION="$(sed -n 's/^project(FlowGraph VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
-VERSION="${VERSION:-1.2.1}"
+VERSION="${VERSION:-1.3.0}"
 APP="build/${CONFIGURE_PRESET}/Release/FlowGraph.app"
 DMG="dist/FlowGraph-${VERSION}-macOS-arm64.dmg"
 STAGE="dist/dmg_stage"

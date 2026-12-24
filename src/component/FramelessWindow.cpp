@@ -222,6 +222,16 @@ void FramelessWindow::setTitleBarContent(QWidget *widget)
 #endif
 }
 
+void FramelessWindow::setTitleBarLabelVisible(bool visible)
+{
+#ifdef Q_OS_WIN
+    if (m_titleLabel)
+        m_titleLabel->setVisible(visible);
+#else
+    Q_UNUSED(visible);
+#endif
+}
+
 #ifdef Q_OS_WIN
 
 bool FramelessWindow::eventFilter(QObject *watched, QEvent *event)

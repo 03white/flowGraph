@@ -16,11 +16,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "FlowGraph"
             VALUE "FileDescription", "FlowGraph Flowchart"
-            VALUE "FileVersion", "1.2.1"
+            VALUE "FileVersion", "1.3.0"
             VALUE "InternalName", "FlowGraph"
             VALUE "OriginalFilename", "FlowGraph.exe"
             VALUE "ProductName", "FlowGraph Flowchart"
-            VALUE "ProductVersion", "1.2.1"
+            VALUE "ProductVersion", "1.3.0"
         END
     END
     BLOCK "VarFileInfo"

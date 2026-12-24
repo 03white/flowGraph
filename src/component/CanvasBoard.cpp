@@ -58,6 +58,19 @@ CanvasBoard::CanvasBoard(QWidget *parent)
     m_layout->setSpacing(0);
 }
 
+void CanvasBoard::setChromeVisible(bool visible)
+{
+    m_chromeVisible = visible;
+    if (m_overlay) {
+        m_overlay->setVisible(visible);
+        if (visible) {
+            m_overlay->setGeometry(rect());
+            m_overlay->raise();
+        }
+    }
+    update();
+}
+
 void CanvasBoard::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
@@ -66,7 +79,9 @@ void CanvasBoard::resizeEvent(QResizeEvent *event)
         m_overlay->show();
     }
     m_overlay->setGeometry(rect());
-    m_overlay->raise();
+    m_overlay->setVisible(m_chromeVisible);
+    if (m_chromeVisible)
+        m_overlay->raise();
 }
 
 void CanvasBoard::showEvent(QShowEvent *event)
@@ -77,5 +92,7 @@ void CanvasBoard::showEvent(QShowEvent *event)
         m_overlay->show();
     }
     m_overlay->setGeometry(rect());
-    m_overlay->raise();
+    m_overlay->setVisible(m_chromeVisible);
+    if (m_chromeVisible)
+        m_overlay->raise();
 }

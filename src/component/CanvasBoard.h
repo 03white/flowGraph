@@ -13,6 +13,9 @@ public:
     explicit CanvasBoard(QWidget *parent = nullptr);
 
     QVBoxLayout *contentLayout() const { return m_layout; }
+    // 首页等比全屏内容不需要画板圆角边框/遮罩
+    void setChromeVisible(bool visible);
+    bool chromeVisible() const { return m_chromeVisible; }
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
@@ -21,4 +24,5 @@ protected:
 private:
     QVBoxLayout *m_layout = nullptr;
     QWidget *m_overlay = nullptr;
+    bool m_chromeVisible = true;
 };

@@ -1,7 +1,7 @@
 # GitHub 发布（Release）与 CI/CD 学习文档
 
 > 对应仓库：`https://github.com/03white/flowGraph`
-> 适用版本：FlowGraph 1.2.1（macOS Apple Silicon + Windows x64 自动发布）
+> 适用版本：FlowGraph 1.3.0（macOS Apple Silicon + Windows x64 自动发布）
 
 ---
 
@@ -14,17 +14,17 @@ git 提交（commit）
    │
    ├── 分支 main ── 平时开发提交
    │
-   └── 标签 tag（如 v1.2.1）── 人为标记的“发布点”
+   └── 标签 tag（如 v1.3.0）── 人为标记的“发布点”
               │
               └── GitHub Release（把 tag 变成发布页 + 附件）
-                       ├── 标题：v1.2.1
+                       ├── 标题：v1.3.0
                        ├── 说明：Release Notes（更新内容）
-                       └── 附件（Assets）：FlowGraph-1.2.1-macOS-arm64.dmg、SHA256SUMS.txt
+                       └── 附件（Assets）：FlowGraph-1.3.0-macOS-arm64.dmg、SHA256SUMS.txt
 ```
 
 ### 1.1 三个关键概念
 
-- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.2.1`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
+- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.3.0`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
 - **Release（发布）**：GitHub 在 tag 基础上生成的发布页面，可以写更新日志、上传编译好的安装包/压缩包。用户下载的就是 Release 里的 Assets。
 - **Assets（附件）**：编译产物，例如 `.dmg`、`.exe`、源码压缩包、校验文件。
 
@@ -57,7 +57,7 @@ git 提交（commit）
 触发条件：`push tag v*`（或手动在 Actions 页面点 `Run workflow`）。
 
 ```
-push tag v1.2.1
+push tag v1.3.0
   ├─ macos-build（macos-15 / Apple Silicon）
   │    ├─ actions/checkout@v4
   │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
@@ -71,8 +71,8 @@ push tag v1.2.1
   │    ├─ cmake --preset windows-msvc-vs2022 + cmake --build --preset windows-msvc-vs2022-release
   │    ├─ scripts/package_windows.ps1 -Preset windows-msvc-vs2022-release
   │    │     ├─ windeployqt 部署 Qt 运行库/插件 + 下载 vc_redist.x64.exe
-  │    │     ├─ 生成 dist/FlowGraph-1.2.1-win64-portable.zip
-  │    │     ├─ ISCC 编译 dist/FlowGraph-1.2.1-win64-setup.exe
+  │    │     ├─ 生成 dist/FlowGraph-1.3.0-win64-portable.zip
+  │    │     ├─ ISCC 编译 dist/FlowGraph-1.3.0-win64-setup.exe
   │    │     └─ 生成 dist/SHA256SUMS-windows.txt
   │    └─ upload-artifact: FlowGraph-Windows-x64（setup.exe + portable.zip + 校验）
   └─ publish（ubuntu-latest，needs 两个构建 job，仅 tag 触发）
@@ -136,8 +136,8 @@ push tag v1.2.1
 - 删 Release：Releases 页面 Edit → Delete；
 - 删 tag（本地 + 远程）：
   ```bash
-  git tag -d v1.2.1
-  git push origin :refs/tags/v1.2.1
+  git tag -d v1.3.0
+  git push origin :refs/tags/v1.3.0
   ```
 
 ---
@@ -173,8 +173,8 @@ push tag v1.2.1
 
 `release.yml` 已包含 `windows-build` job：在 `windows-2022` 上安装 Qt 6.8.0 与 Inno Setup 6，构建 Release 后调用 `scripts/package_windows.ps1` 生成：
 
-- `dist/FlowGraph-1.2.1-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
-- `dist/FlowGraph-1.2.1-win64-portable.zip`（免安装绿色包）
+- `dist/FlowGraph-1.3.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
+- `dist/FlowGraph-1.3.0-win64-portable.zip`（免安装绿色包）
 - `dist/SHA256SUMS-windows.txt`（Windows 产物校验值）
 
 最终由 `publish` job 汇总 macOS + Windows 产物、生成统一的 `SHA256SUMS.txt` 并上传到同一个 GitHub Release，避免多个 job 并发写 Release 产生冲突。

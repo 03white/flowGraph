@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "HomePage.h"
+#include "LoginPage.h"
 #include "component/CanvasBoard.h"
 #include "component/Card.h"
 #include "component/ColorPickerDialog.h"
@@ -234,7 +235,14 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
 
     rootLayout->addWidget(content, 1);
 
-    setCentralWidget(root);
+    m_appRoot = root;
+    m_centralStack = new QStackedWidget(this);
+    m_centralStack->setObjectName(QStringLiteral("CentralStack"));
+    m_centralStack->addWidget(m_appRoot);
+    m_loginPage = new LoginPage(m_centralStack);
+    m_centralStack->addWidget(m_loginPage);
+    connect(m_loginPage, &LoginPage::loginSucceeded, this, &MainWindow::finishLogin);
+    setCentralWidget(m_centralStack);
 
     buildStatusBar();
     buildPropertyDock();
@@ -344,6 +352,47 @@ void MainWindow::loadDemoContent()
     star->rotation = 15.0;
     m_canvas->selectItem(star);
     m_canvas->refreshCounts();
+}
+
+void MainWindow::showLoginPage()
+{
+    if (!m_centralStack || !m_loginPage)
+        return;
+    m_loginVisible = true;
+    if (m_docTabs)
+        m_docTabs->hide();
+    setTitleBarLabelVisible(true);
+    if (statusBar())
+        statusBar()->hide();
+    for (QShortcut *shortcut : findChildren<QShortcut *>())
+        shortcut->setEnabled(false);
+    m_centralStack->setCurrentWidget(m_loginPage);
+    m_loginPage->resetForShow();
+    setWindowTitle(QStringLiteral("登录 - FlowGraph"));
+}
+
+void MainWindow::finishLogin(const QString &username)
+{
+    if (!m_loginVisible)
+        return;
+    m_loginVisible = false;
+    m_loginUser = username;
+    if (m_docTabs)
+        m_docTabs->show();
+    if (m_centralStack && m_appRoot)
+        m_centralStack->setCurrentWidget(m_appRoot);
+    setTitleBarLabelVisible(false);
+    for (QShortcut *shortcut : findChildren<QShortcut *>())
+        shortcut->setEnabled(true);
+    if (m_activeTab >= 0 && m_activeTab < m_tabEntries.size())
+        activateTab(m_activeTab);
+    else
+        showHomeTab();
+    updateWindowTitle();
+    if (m_canvas)
+        m_canvas->setFocus();
+    else if (m_homePage)
+        m_homePage->setFocus();
 }
 
 void MainWindow::selectRibbonTab(int index)
@@ -1759,6 +1808,11 @@ void MainWindow::activateTab(int index)
             setPropertyDrawerOpen(false, false);
         if (m_homePage)
             m_homePage->refresh();
+    }
+    if (auto *board = qobject_cast<CanvasBoard *>(m_canvasColumn)) {
+        board->setChromeVisible(!isHome);
+        if (!isHome)
+            positionFloatingTools();
     }
 
     if (m_topArea)

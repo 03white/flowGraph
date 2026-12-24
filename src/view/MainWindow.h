@@ -28,6 +28,7 @@ class ShapePalette;
 class PropertyPanel;
 class DocumentTabBar;
 class HomePage;
+class LoginPage;
 
 class MainWindow : public FramelessWindow
 {
@@ -46,6 +47,9 @@ public:
     bool openFile(const QString &path);
     // 新建空白文档标签并激活（命令行开发参数等场景使用）
     void newBlankDocument();
+    // 显示登录页（覆盖整个应用区域）；当前版本不接入真实鉴权
+    void showLoginPage();
+    bool isLoginVisible() const { return m_loginVisible; }
     Canvas *canvas() const { return m_canvas; }
 
 protected:
@@ -75,6 +79,7 @@ private:
     void recordRecentShape(shapes::Kind kind);
     void refreshRecentShapes();
 
+    void finishLogin(const QString &username);
     QWidget *buildTopArea();
     QWidget *buildRibbonHolder(QWidget *parent);
     QWidget *buildRibbonStart();
@@ -177,6 +182,12 @@ private:
 #endif
 
     Canvas *m_canvas = nullptr;
+    QStackedWidget *m_centralStack = nullptr;
+    QWidget *m_appRoot = nullptr;
+    LoginPage *m_loginPage = nullptr;
+    bool m_loginVisible = false;
+    QString m_loginUser;
+
     QStackedWidget *m_canvasStack = nullptr;
     DocumentTabBar *m_docTabs = nullptr;
     HomePage *m_homePage = nullptr;
