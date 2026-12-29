@@ -28,12 +28,12 @@ if errorlevel 1 exit /b 1
 
 set BUILD_DIR=build\%CONFIGURE_PRESET%
 if not exist build\deploy mkdir build\deploy
-copy /Y "%BUILD_DIR%\%CONFIG%\FlowGraph.exe" build\deploy\ >nul
+copy /Y "%BUILD_DIR%\%CONFIG%\FGS.exe" build\deploy\ >nul
 
 "%QT_DIR%\bin\windeployqt.exe" --release --no-translations --compiler-runtime ^
-    --dir build\deploy build\deploy\FlowGraph.exe
+    --dir build\deploy build\deploy\FGS.exe
 if errorlevel 1 exit /b 1
 
-echo 构建部署完成：build\deploy\FlowGraph.exe（preset：%BUILD_PRESET%）
+echo 构建部署完成：build\deploy\FGS.exe（preset：%BUILD_PRESET%）
 echo 如需打安装包，请在已安装 Inno Setup 6 的环境执行：
-echo   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\windows\FlowGraph.iss
+echo   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\windows\FGS.iss

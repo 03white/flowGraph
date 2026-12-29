@@ -1,10 +1,14 @@
 cmake_minimum_required(VERSION 3.19)
 
-project(FlowGraph VERSION 1.3.0 LANGUAGES CXX)
+project(FGS VERSION 1.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 # 双平台 Universal 构建需要官方多架构 Qt；使用 Homebrew Qt 时请注释掉
 # set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")
@@ -57,94 +61,107 @@ set(FLOWGRAPH_SOURCES
     src/io/SvgImporter.cpp
     src/render/PageRenderer.h
     src/render/PageRenderer.cpp
-    src/component/ContextMenu.h
-    src/component/ContextMenu.cpp
-    src/component/Dialog.h
-    src/component/Dialog.cpp
-    src/component/SvgIcon.h
-    src/component/SvgIcon.cpp
-    src/component/Card.h
-    src/component/Card.cpp
-    src/component/IconButton.h
-    src/component/IconButton.cpp
-    src/component/IconFactory.h
-    src/component/IconFactory.cpp
-    src/component/NavTabBar.h
-    src/component/NavTabBar.cpp
-    src/component/RibbonPanel.h
-    src/component/RibbonPanel.cpp
-    src/component/SearchBox.h
-    src/component/SearchBox.cpp
-    src/component/ShapePalette.h
-    src/component/ShapePalette.cpp
-    src/component/FramelessWindow.h
-    src/component/FramelessWindow.cpp
-    src/component/CanvasBoard.h
-    src/component/CanvasBoard.cpp
-    src/component/DocumentTabBar.h
-    src/component/DocumentTabBar.cpp
-    src/component/ColorPickerDialog.h
-    src/component/ColorPickerDialog.cpp
-    src/ui/PropertyPanel.h
-    src/ui/PropertyPanel.cpp
-    src/ui/Canvas.h
-    src/ui/Canvas.cpp
-    src/view/HomePage.h
-    src/view/HomePage.cpp
-    src/view/LoginPage.h
-    src/view/LoginPage.cpp
-    src/view/MainWindow.h
-    src/view/MainWindow.cpp
+    src/ui/component/popup/ContextMenu.h
+    src/ui/component/popup/ContextMenu.cpp
+    src/ui/component/popup/Dialog.h
+    src/ui/component/popup/Dialog.cpp
+    src/ui/component/ai/AiTypes.h
+    src/ui/component/ai/AiMarkdown.h
+    src/ui/component/ai/AiMarkdown.cpp
+    src/ui/component/ai/AiHistoryStore.h
+    src/ui/component/ai/AiHistoryStore.cpp
+    src/ui/component/ai/AiService.h
+    src/ui/component/ai/AiService.cpp
+    src/ui/component/ai/AiAssistantPanel.h
+    src/ui/component/ai/AiAssistantPanel.cpp
+    src/ui/component/icon/SvgIcon.h
+    src/ui/component/icon/SvgIcon.cpp
+    src/ui/component/container/Card.h
+    src/ui/component/container/Card.cpp
+    src/ui/component/button/IconButton.h
+    src/ui/component/button/IconButton.cpp
+    src/ui/component/button/DropdownButton.h
+    src/ui/component/button/DropdownButton.cpp
+    src/ui/component/icon/IconFactory.h
+    src/ui/component/icon/IconFactory.cpp
+    src/ui/component/tab/NavTabBar.h
+    src/ui/component/tab/NavTabBar.cpp
+    src/ui/component/container/RibbonPanel.h
+    src/ui/component/container/RibbonPanel.cpp
+    src/ui/component/widget/SearchBox.h
+    src/ui/component/widget/SearchBox.cpp
+    src/ui/component/widget/ShapePalette.h
+    src/ui/component/widget/ShapePalette.cpp
+    src/ui/component/window/FramelessWindow.h
+    src/ui/component/window/FramelessWindow.cpp
+    src/ui/component/container/CanvasBoard.h
+    src/ui/component/container/CanvasBoard.cpp
+    src/ui/component/tab/DocumentTabBar.h
+    src/ui/component/tab/DocumentTabBar.cpp
+    src/ui/component/popup/ColorPickerDialog.h
+    src/ui/component/popup/ColorPickerDialog.cpp
+    src/ui/component/editor/PropertyPanel.h
+    src/ui/component/editor/PropertyPanel.cpp
+    src/ui/component/editor/Canvas.h
+    src/ui/component/editor/Canvas.cpp
+    src/ui/view/HomePage.h
+    src/ui/view/HomePage.cpp
+    src/ui/view/LoginPage.h
+    src/ui/view/LoginPage.cpp
+    src/ui/view/MainWindow.h
+    src/ui/view/MainWindow.cpp
     resources/resources.qrc
 )
 
-qt_add_executable(FlowGraph
+qt_add_executable(FGS
     MACOSX_BUNDLE
     ${FLOWGRAPH_SOURCES}
 )
 
-target_include_directories(FlowGraph PRIVATE src)
+target_include_directories(FGS PRIVATE src)
 
-target_link_libraries(FlowGraph PRIVATE
+target_link_libraries(FGS PRIVATE
     Qt6::Widgets
     Qt6::Gui
     Qt6::PrintSupport
 )
 if(TARGET Qt6::Svg)
-    target_link_libraries(FlowGraph PRIVATE Qt6::Svg)
-    target_compile_definitions(FlowGraph PRIVATE FLOWGRAPH_HAS_QT_SVG=1)
+    target_link_libraries(FGS PRIVATE Qt6::Svg)
+    target_compile_definitions(FGS PRIVATE FLOWGRAPH_HAS_QT_SVG=1)
 endif()
 if(WIN32)
-    target_link_libraries(FlowGraph PRIVATE dwmapi)
+    target_link_libraries(FGS PRIVATE dwmapi)
 endif()
 
-set_target_properties(FlowGraph PROPERTIES
-    MACOSX_BUNDLE_BUNDLE_NAME "FlowGraph"
+set_target_properties(FGS PROPERTIES
+    MACOSX_BUNDLE_BUNDLE_NAME "FGS"
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.flowgraph"
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-    MACOSX_BUNDLE_ICON_FILE "FlowGraph.icns"
+    MACOSX_BUNDLE_ICON_FILE "FGS.icns"
     WIN32_EXECUTABLE TRUE
 )
 
 if(APPLE)
-    set(APP_ICON "${CMAKE_SOURCE_DIR}/resources/icons/app/FlowGraph.icns")
+    set(APP_ICON "${CMAKE_SOURCE_DIR}/resources/icons/app/FGS.icns")
     set_source_files_properties(${APP_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
-    target_sources(FlowGraph PRIVATE ${APP_ICON})
-    set_target_properties(FlowGraph PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in")
+    target_sources(FGS PRIVATE ${APP_ICON}
+        src/ui/component/window/MacWindowObserver.h
+        src/ui/component/window/MacWindowObserver.mm)
+    set_target_properties(FGS PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/Info.plist.in")
 endif()
 
 if(WIN32)
-    target_sources(FlowGraph PRIVATE resources/icons/app/FlowGraph.rc)
+    target_sources(FGS PRIVATE resources/icons/app/FGS.rc)
     option(FLOWGRAPH_DEPLOY_QT "Windows 构建后自动运行 windeployqt，使 exe 可直接运行/调试" ON)
     if(FLOWGRAPH_DEPLOY_QT AND TARGET Qt6::windeployqt)
-        add_custom_command(TARGET FlowGraph POST_BUILD
-            COMMAND Qt6::windeployqt --no-translations $<TARGET_FILE:FlowGraph>
-            COMMENT "windeployqt: 部署 Qt 运行库到 $<TARGET_FILE_DIR:FlowGraph>"
+        add_custom_command(TARGET FGS POST_BUILD
+            COMMAND Qt6::windeployqt --no-translations $<TARGET_FILE:FGS>
+            COMMENT "windeployqt: 部署 Qt 运行库到 $<TARGET_FILE_DIR:FGS>"
         )
     endif()
 endif()
 
 if(MSVC)
-    target_compile_options(FlowGraph PRIVATE /utf-8)
+    target_compile_options(FGS PRIVATE /utf-8)
 endif()

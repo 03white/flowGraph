@@ -35,8 +35,8 @@ bool exportPdf(const Document &document, const QString &path, QString *error, in
     }
 
     QPdfWriter writer(path);
-    writer.setCreator(QStringLiteral("FlowGraph"));
-    writer.setTitle(QStringLiteral("FlowGraph"));
+    writer.setCreator(QStringLiteral("FGS"));
+    writer.setTitle(QStringLiteral("FGS"));
     writer.setResolution(300);
     writer.setPageSize(QPageSize(pointSize, QPageSize::Point));
     writer.setPageMargins(QMarginsF(0, 0, 0, 0));

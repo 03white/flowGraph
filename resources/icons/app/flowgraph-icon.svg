@@ -1,30 +1,85 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4F7DFF"/>
-      <stop offset="1" stop-color="#1B44C4"/>
+      <stop offset="0" stop-color="#6E8EFF"/>
+      <stop offset="0.46" stop-color="#3C5FF2"/>
+      <stop offset="1" stop-color="#6B3BE6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.24" cy="0.18" r="0.72">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.72">
+      <stop offset="0.52" stop-color="#1A1180" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1A1180" stop-opacity="0.45"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.58"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="node" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E4EDFF"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5B8CFF"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="accent2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8B5CFF"/>
+      <stop offset="1" stop-color="#4F7DFF"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.06"/>
     </linearGradient>
   </defs>
-  <!-- 圆角方形底 -->
-  <rect x="64" y="64" width="896" height="896" rx="210" fill="url(#bg)"/>
-  <!-- 节点阴影 -->
-  <rect x="185" y="221" width="305" height="140" rx="36" fill="#0A1850" opacity="0.18"/>
-  <polygon points="695,361 865,486 695,611 525,486" fill="#0A1850" opacity="0.18"/>
-  <rect x="185" y="696" width="305" height="140" rx="36" fill="#0A1850" opacity="0.18"/>
-  <!-- 连接线 -->
-  <path d="M337 345 V470 H492" fill="none" stroke="#FFFFFF" stroke-width="28"/>
-  <path d="M695 595 V750 H522" fill="none" stroke="#FFFFFF" stroke-width="28"/>
-  <!-- 箭头 -->
-  <polygon points="505,470 462,442 462,498" fill="#FFFFFF"/>
-  <polygon points="500,750 543,722 543,778" fill="#FFFFFF"/>
-  <!-- 节点 -->
-  <rect x="185" y="205" width="305" height="140" rx="36" fill="#FFFFFF"/>
-  <polygon points="695,345 865,470 695,595 525,470" fill="#FFFFFF"/>
-  <rect x="185" y="680" width="305" height="140" rx="36" fill="#FFFFFF"/>
-  <!-- 节点内装饰 -->
-  <rect x="240" y="262" width="150" height="14" rx="7" fill="#3668D8"/>
-  <rect x="240" y="300" width="105" height="14" rx="7" fill="#3668D8"/>
-  <rect x="240" y="737" width="150" height="14" rx="7" fill="#3668D8"/>
-  <rect x="240" y="775" width="105" height="14" rx="7" fill="#3668D8"/>
-  <polygon points="695,444 727,470 695,496 663,470" fill="#3668D8"/>
+
+  <!-- 圆角方形底：蓝 -> 靛蓝渐变 + 光斑 + 暗角 -->
+  <rect x="58" y="58" width="908" height="908" rx="222" fill="url(#bg)"/>
+  <rect x="58" y="58" width="908" height="908" rx="222" fill="url(#glow)"/>
+  <rect x="58" y="58" width="908" height="908" rx="222" fill="url(#vignette)"/>
+  <rect x="58" y="58" width="908" height="908" rx="222" fill="url(#sheen)"/>
+  <rect x="62" y="62" width="900" height="900" rx="218" fill="none" stroke="url(#rim)" stroke-width="5"/>
+
+  <!-- 节点/连线投影（两层柔化） -->
+  <g opacity="0.16" fill="#08114F">
+    <rect x="196" y="232" width="318" height="142" rx="42"/>
+    <rect x="196" y="682" width="318" height="142" rx="71"/>
+    <polygon points="706,384 884,512 706,640 528,512"/>
+  </g>
+  <g opacity="0.24" fill="none" stroke="#08114F" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M355 368 V440 Q355 504 419 504 H520"/>
+    <path d="M706 632 V678 Q706 747 637 747 H526"/>
+  </g>
+
+  <!-- 连线 -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M355 356 V440 Q355 492 407 492 H508"/>
+    <path d="M706 620 V690 Q706 735 661 735 H514"/>
+  </g>
+  <polygon points="530,492 486,466 486,518" fill="#FFFFFF"/>
+  <polygon points="524,735 568,709 568,761" fill="#FFFFFF"/>
+
+  <!-- 起始节点（圆角矩形） -->
+  <rect x="196" y="214" width="318" height="142" rx="42" fill="url(#node)"/>
+  <rect x="250" y="258" width="152" height="18" rx="9" fill="url(#accent)"/>
+  <rect x="250" y="298" width="102" height="14" rx="7" fill="#A9BFFF"/>
+
+  <!-- 判断节点（菱形） -->
+  <polygon points="706,364 884,492 706,620 528,492" fill="url(#node)"/>
+  <polygon points="706,452 766,492 706,532 646,492" fill="url(#accent2)"/>
+  <polygon points="706,474 728,492 706,510 684,492" fill="#FFFFFF" opacity="0.92"/>
+
+  <!-- 结束节点（胶囊形） -->
+  <rect x="196" y="664" width="318" height="142" rx="71" fill="url(#node)"/>
+  <rect x="250" y="708" width="118" height="16" rx="8" fill="url(#accent2)"/>
+  <rect x="250" y="742" width="152" height="16" rx="8" fill="#A9BFFF"/>
+
+  <!-- 星芒点缀 -->
+  <path d="M842 200 C 847 231 857 241 888 246 C 857 251 847 261 842 292 C 837 261 827 251 796 246 C 827 241 837 231 842 200 Z" fill="#FFFFFF" opacity="0.86"/>
+  <circle cx="792" cy="208" r="9" fill="#FFFFFF" opacity="0.55"/>
 </svg>

@@ -321,7 +321,7 @@ bool fromJson(const QJsonObject &root, Document *document, QString *error)
     const QString format = root.value(QStringLiteral("format")).toString();
     if (format != QString::fromLatin1(kFormatName)) {
         if (error)
-            *error = QStringLiteral("不是 FlowGraph 文档");
+            *error = QStringLiteral("不是 FGS 文档");
         return false;
     }
 

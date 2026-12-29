@@ -1,7 +1,7 @@
 # GitHub 发布（Release）与 CI/CD 学习文档
 
 > 对应仓库：`https://github.com/03white/flowGraph`
-> 适用版本：FlowGraph 1.3.0（macOS Apple Silicon + Windows x64 自动发布）
+> 适用版本：FGS 1.4.0（macOS Apple Silicon + Windows x64 自动发布）
 
 ---
 
@@ -14,17 +14,17 @@ git 提交（commit）
    │
    ├── 分支 main ── 平时开发提交
    │
-   └── 标签 tag（如 v1.3.0）── 人为标记的“发布点”
+   └── 标签 tag（如 v1.4.0）── 人为标记的“发布点”
               │
               └── GitHub Release（把 tag 变成发布页 + 附件）
-                       ├── 标题：v1.3.0
+                       ├── 标题：v1.4.0
                        ├── 说明：Release Notes（更新内容）
-                       └── 附件（Assets）：FlowGraph-1.3.0-macOS-arm64.dmg、SHA256SUMS.txt
+                       └── 附件（Assets）：FGS-1.4.0-macOS-arm64.dmg、SHA256SUMS.txt
 ```
 
 ### 1.1 三个关键概念
 
-- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.3.0`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
+- **tag（标签）**：指向某个 commit 的不可变指针，例如 `v1.4.0`、`v1.0.1`。通常遵循语义化版本 `v主版本.次版本.修订号`。
 - **Release（发布）**：GitHub 在 tag 基础上生成的发布页面，可以写更新日志、上传编译好的安装包/压缩包。用户下载的就是 Release 里的 Assets。
 - **Assets（附件）**：编译产物，例如 `.dmg`、`.exe`、源码压缩包、校验文件。
 
@@ -57,24 +57,24 @@ git 提交（commit）
 触发条件：`push tag v*`（或手动在 Actions 页面点 `Run workflow`）。
 
 ```
-push tag v1.3.0
+push tag v1.4.0
   ├─ macos-build（macos-15 / Apple Silicon）
   │    ├─ actions/checkout@v4
-  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（macOS desktop）
+  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.9.0（macOS desktop）
   │    ├─ cmake --preset macos-clang-ninja + cmake --build --preset macos-clang-ninja-release
   │    ├─ scripts/package_macos.sh --preset macos-clang-ninja-release --skip-build
-  │    └─ upload-artifact: FlowGraph-macOS-arm64（DMG）
+  │    └─ upload-artifact: FGS-macOS-arm64（DMG）
   ├─ windows-build（windows-2022）
   │    ├─ actions/checkout@v4
-  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.8.0（win64_msvc2022_64）
+  │    ├─ jurplel/install-qt-action@v4        安装 Qt 6.9.0（win64_msvc2022_64）
   │    ├─ choco install innosetup             安装 Inno Setup 6
   │    ├─ cmake --preset windows-msvc-vs2022 + cmake --build --preset windows-msvc-vs2022-release
   │    ├─ scripts/package_windows.ps1 -Preset windows-msvc-vs2022-release
   │    │     ├─ windeployqt 部署 Qt 运行库/插件 + 下载 vc_redist.x64.exe
-  │    │     ├─ 生成 dist/FlowGraph-1.3.0-win64-portable.zip
-  │    │     ├─ ISCC 编译 dist/FlowGraph-1.3.0-win64-setup.exe
+  │    │     ├─ 生成 dist/FGS-1.4.0-win64-portable.zip
+  │    │     ├─ ISCC 编译 dist/FGS-1.4.0-win64-setup.exe
   │    │     └─ 生成 dist/SHA256SUMS-windows.txt
-  │    └─ upload-artifact: FlowGraph-Windows-x64（setup.exe + portable.zip + 校验）
+  │    └─ upload-artifact: FGS-Windows-x64（setup.exe + portable.zip + 校验）
   └─ publish（ubuntu-latest，needs 两个构建 job，仅 tag 触发）
        ├─ download-artifact 汇总所有产物到 dist/
        ├─ sha256sum 生成统一 dist/SHA256SUMS.txt
@@ -86,7 +86,7 @@ push tag v1.3.0
 - **`permissions: contents: write`**：自动创建 Release 需要写权限；使用 GitHub 自动注入的 `secrets.GITHUB_TOKEN`，不需要自己配置 token。
 - **`generate_release_notes: true`**：GitHub 自动根据上个 tag 到当前 tag 的 PR/commit 生成 Release 说明；也可以改成手写 `body_path` 文件。
 - **`if: startsWith(github.ref, 'refs/tags/v')`**：手动 `workflow_dispatch` 运行时只构建并上传 Artifact，不创建 Release；只有推送 tag 时才创建。
-- **Qt 版本**：CI 使用官方 Qt 6.8.0（动态库），与本地 vcpkg 静态 Qt 不同，所以 `package_macos.sh` 增加了一步：若检测到主程序链接了 `@rpath/Qt*` 且存在 `macdeployqt`，就用 `macdeployqt` 把 Qt Framework/插件打进 `.app`，随后再 ad-hoc 签名。
+- **Qt 版本**：CI 使用官方 Qt 6.9.0（动态库），与本地 vcpkg 静态 Qt 不同，所以 `package_macos.sh` 增加了一步：若检测到主程序链接了 `@rpath/Qt*` 且存在 `macdeployqt`，就用 `macdeployqt` 把 Qt Framework/插件打进 `.app`，随后再 ad-hoc 签名。
 - **`macos-15` + `CMAKE_OSX_ARCHITECTURES=arm64`**：保证发布产物是 Apple Silicon 版本，与发布策略一致。
 
 ### 2.3 `ci.yml` 执行流程
@@ -94,7 +94,7 @@ push tag v1.3.0
 触发条件：`push main`、`pull_request main`、手动触发。
 
 - `build-macos`：macos-15 上装 Qt、编译、检查 `.app` 存在、`lipo -archs`、读取 `Info.plist` 版本号；
-- `build-windows`：windows-2022（自带 VS 2022 工具链）上装 Qt 6.8.0 MSVC 2022 x64、CMake 编译、`windeployqt` 部署并检查 `qwindows.dll` 是否存在。
+- `build-windows`：windows-2022（自带 VS 2022 工具链）上装 Qt 6.9.0 MSVC 2022 x64、CMake 编译、`windeployqt` 部署并检查 `qwindows.dll` 是否存在。
 
 它只验证“能编译/能部署”，不创建 Release，适合每次改代码后自动跑。
 
@@ -106,9 +106,9 @@ push tag v1.3.0
 
 1. **修改版本号**：把 `CMakeLists.txt` 中的
    ```cmake
-   project(FlowGraph VERSION 1.0.1 LANGUAGES CXX)
+   project(FGS VERSION 1.0.1 LANGUAGES CXX)
    ```
-   以及 `installer/windows/FlowGraph.iss`、`scripts/package_macos.sh` 读取到的版本保持同步（脚本会自动从 CMakeLists 读取，Win 安装脚本需手动同步 `MyAppVersion`）。
+   以及 `installer/windows/FGS.iss`、`scripts/package_macos.sh` 读取到的版本保持同步（脚本会自动从 CMakeLists 读取，Win 安装脚本需手动同步 `MyAppVersion`）。
 2. **提交代码**：
    ```bash
    git add -A
@@ -117,14 +117,14 @@ push tag v1.3.0
    ```
 3. **打 tag 并推送**（核心一步）：
    ```bash
-   git tag -a v1.0.1 -m "FlowGraph v1.0.1"
+   git tag -a v1.0.1 -m "FGS v1.0.1"
    git push origin v1.0.1
    ```
 4. 打开 GitHub 仓库 → **Actions** → 看到 `Release` 正在运行（macos-build + windows-build → publish）；
 5. 等待完成后打开仓库 **Releases** 页面，会看到新版本 `v1.0.1`，下面挂着：
-   - `FlowGraph-1.0.1-macOS-arm64.dmg`
-   - `FlowGraph-1.0.1-win64-setup.exe`
-   - `FlowGraph-1.0.1-win64-portable.zip`
+   - `FGS-1.0.1-macOS-arm64.dmg`
+   - `FGS-1.0.1-win64-setup.exe`
+   - `FGS-1.0.1-win64-portable.zip`
    - `SHA256SUMS.txt`
 6. 如需修改说明：Releases 页面编辑 Release 正文即可，附件不需要重新构建。
 
@@ -136,8 +136,8 @@ push tag v1.3.0
 - 删 Release：Releases 页面 Edit → Delete；
 - 删 tag（本地 + 远程）：
   ```bash
-  git tag -d v1.3.0
-  git push origin :refs/tags/v1.3.0
+  git tag -d v1.4.0
+  git push origin :refs/tags/v1.4.0
   ```
 
 ---
@@ -171,10 +171,10 @@ push tag v1.3.0
 
 ## 6. Windows 安装包自动发布
 
-`release.yml` 已包含 `windows-build` job：在 `windows-2022` 上安装 Qt 6.8.0 与 Inno Setup 6，构建 Release 后调用 `scripts/package_windows.ps1` 生成：
+`release.yml` 已包含 `windows-build` job：在 `windows-2022` 上安装 Qt 6.9.0 与 Inno Setup 6，构建 Release 后调用 `scripts/package_windows.ps1` 生成：
 
-- `dist/FlowGraph-1.3.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
-- `dist/FlowGraph-1.3.0-win64-portable.zip`（免安装绿色包）
+- `dist/FGS-1.4.0-win64-setup.exe`（Inno Setup 安装向导，安装包内附带 `vc_redist.x64.exe`）
+- `dist/FGS-1.4.0-win64-portable.zip`（免安装绿色包）
 - `dist/SHA256SUMS-windows.txt`（Windows 产物校验值）
 
 最终由 `publish` job 汇总 macOS + Windows 产物、生成统一的 `SHA256SUMS.txt` 并上传到同一个 GitHub Release，避免多个 job 并发写 Release 产生冲突。

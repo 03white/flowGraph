@@ -452,9 +452,10 @@ QString svgPathData(const QPainterPath &path)
 QVector<Kind> basicGroup()
 {
     return {
-        Kind::Rect, Kind::RoundRect, Kind::Ellipse, Kind::Triangle, Kind::Diamond,
-        Kind::Pentagon, Kind::Hexagon, Kind::Star, Kind::Arrow, Kind::Line,
-        Kind::Polyline, Kind::Text, Kind::ConnectorPoint,
+        Kind::Text, Kind::Document, Kind::Arrow, Kind::Line, Kind::RoundRect,
+        Kind::Ellipse, Kind::Rect, Kind::Triangle, Kind::Diamond, Kind::Pentagon,
+        Kind::Hexagon, Kind::Star, Kind::Parallelogram, Kind::Cylinder,
+        Kind::Polyline, Kind::ConnectorPoint,
     };
 }
 

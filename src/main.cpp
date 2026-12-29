@@ -1,5 +1,6 @@
-#include "view/MainWindow.h"
-#include "ui/Canvas.h"
+#include "ui/view/MainWindow.h"
+#include "ui/component/button/IconButton.h"
+#include "ui/component/editor/Canvas.h"
 #include "core/Page.h"
 #include "io/ImageExporter.h"
 #include "io/PdfExporter.h"
@@ -584,6 +585,8 @@ void runSelfTest(MainWindow &window)
     // 21. 工具栏页签切换稳定性（页面滚动容器复用）
     window.selectRibbonTab(1);
     window.selectRibbonTab(2);
+    window.selectRibbonTab(3);
+    window.selectRibbonTab(4);
     window.selectRibbonTab(0);
     QApplication::processEvents();
     check(window.canvas() != nullptr, QStringLiteral("工具栏页签切换正常"));
@@ -618,7 +621,58 @@ void runSelfTest(MainWindow &window)
     window.resize(1440, 900);
     QApplication::processEvents();
 
-    // 23. 登录页：显示、表单校验、演示登录进入主界面
+    // 23. 顶部文件入口与工具栏下拉按钮组件
+    check(window.findChild<QWidget *>(QStringLiteral("FileMenuButton")) != nullptr,
+          QStringLiteral("顶部最左侧文件入口图标按钮存在"));
+    check(window.findChild<QWidget *>(QStringLiteral("FileMenuPopup")) != nullptr,
+          QStringLiteral("文件弹出面板存在"));
+    const QStringList dropdownNames = {
+        QStringLiteral("AlignDropdown"), QStringLiteral("TextColorDropdown"),
+        QStringLiteral("LineColorDropdown"), QStringLiteral("LineWidthDropdown"),
+        QStringLiteral("LineStyleDropdown"), QStringLiteral("ConnectorRouteDropdown"),
+        QStringLiteral("StartArrowDropdown"), QStringLiteral("EndArrowDropdown"),
+        QStringLiteral("BeautifyDropdown"), QStringLiteral("PageOpsDropdown"),
+        QStringLiteral("ArrangeLayerDropdown"), QStringLiteral("ArrangeAlignDropdown"),
+        QStringLiteral("ArrangeDistributeDropdown"), QStringLiteral("ArrangeEqualizeDropdown"),
+        QStringLiteral("ArrangeGroupDropdown"), QStringLiteral("PageOrientationDropdown"),
+        QStringLiteral("PageBackgroundDropdown"), QStringLiteral("GridSizeDropdown")};
+    bool allDropdownsExist = true;
+    for (const QString &name : dropdownNames) {
+        if (!window.findChild<QWidget *>(name)) {
+            allDropdownsExist = false;
+            break;
+        }
+    }
+    check(allDropdownsExist, QStringLiteral("工具栏下拉按钮组件已封装并接入各下拉入口"));
+    check(window.findChild<QWidget *>(QStringLiteral("ExportPngButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("ExportPdfButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("ExportSvgButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("CopyImageButton")) != nullptr,
+          QStringLiteral("导出页签包含 PNG / PDF / SVG 导出与复制为图片按钮"));
+    check(window.findChild<QWidget *>(QStringLiteral("AiGenerateButton")) != nullptr,
+          QStringLiteral("AI 页签工具栏入口存在"));
+    check(window.findChild<QWidget *>(QStringLiteral("HomeNavAiAssistant")) != nullptr,
+          QStringLiteral("首页导航包含 AI 助手入口"));
+    check(window.findChild<QWidget *>(QStringLiteral("ShapeColorModeDropdown")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("ShapeSearchButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("SidebarTabs")) != nullptr,
+          QStringLiteral("图形面板包含左侧图标栏、页签、配色与搜索入口"));
+    check(window.findChild<QWidget *>(QStringLiteral("AiAssistantPanel")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiHistoryList")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiInputEdit")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiSendButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiSidebarToggleButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiAttachButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("AiVoiceButton")) != nullptr,
+          QStringLiteral("首页内嵌 AI 助手页面包含历史列表、输入框、折叠、附件、语音与发送按钮"));
+    check(window.findChild<QWidget *>(QStringLiteral("StatusPageListButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("StatusAddPageButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("StatusFitButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("StatusZoomOutButton")) != nullptr
+              && window.findChild<QWidget *>(QStringLiteral("StatusZoomInButton")) != nullptr,
+          QStringLiteral("状态栏包含页面列表/新建页/适应窗口/缩放按钮"));
+
+    // 24. 登录页：显示、表单校验、演示登录进入主界面
     window.showLoginPage();
     QApplication::processEvents();
     check(window.isLoginVisible(), QStringLiteral("显示登录页"));
@@ -645,9 +699,9 @@ int main(int argc, char *argv[])
 
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("FlowGraph"));
-    app.setApplicationDisplayName(QStringLiteral("流程图"));
+    app.setApplicationDisplayName(QStringLiteral("FGS"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.3.0"));
+    app.setApplicationVersion(QStringLiteral("1.4.0"));
     applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 
@@ -671,7 +725,8 @@ int main(int argc, char *argv[])
     // 命令行传入文件时直接打开文件标签，不显示首页
     MainWindow window(nullptr, openPath.isEmpty());
     // 开发/自动化参数需要直接操作画布：跳过首页，先建一个空白文档标签
-    const bool forceHome = args.contains(QStringLiteral("--home"));
+    const bool forceHome = args.contains(QStringLiteral("--home"))
+                           || args.contains(QStringLiteral("--home-ai"));
     const bool wantLogin = args.contains(QStringLiteral("--login"));
     const bool devNeedsCanvas =
         args.contains(QStringLiteral("--selftest")) || args.contains(QStringLiteral("--demo"))
@@ -690,6 +745,11 @@ int main(int argc, char *argv[])
     window.show();
     window.raise();
     window.activateWindow();
+
+    if (args.contains(QStringLiteral("--home-ai"))) {
+        if (auto *aiNav = window.findChild<IconButton *>(QStringLiteral("HomeNavAiAssistant")))
+            aiNav->click();
+    }
 
     const int tabIdx = args.indexOf(QStringLiteral("--tab"));
     if (tabIdx > 0 && tabIdx + 1 < args.size())

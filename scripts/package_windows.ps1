@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 
-$versionLine = Select-String -Path "CMakeLists.txt" -Pattern 'project\(FlowGraph VERSION ([0-9.]+)' | Select-Object -First 1
+$versionLine = Select-String -Path "CMakeLists.txt" -Pattern 'project\(FGS VERSION ([0-9.]+)' | Select-Object -First 1
 if (-not $versionLine) { throw "Cannot read project version from CMakeLists.txt" }
 $version = $versionLine.Matches[0].Groups[1].Value
 
@@ -26,8 +26,8 @@ $buildDir = Join-Path $repoRoot "build\$configurePreset"
 
 $deployDir = Join-Path $repoRoot "build\deploy"
 $distDir = Join-Path $repoRoot "dist"
-$exeSource = Join-Path $buildDir "$config\FlowGraph.exe"
-$exeDeploy = Join-Path $deployDir "FlowGraph.exe"
+$exeSource = Join-Path $buildDir "$config\FGS.exe"
+$exeDeploy = Join-Path $deployDir "FGS.exe"
 
 if (-not $SkipDeploy) {
     if (-not (Test-Path -LiteralPath $exeSource)) {
@@ -70,12 +70,12 @@ if (-not (Test-Path -LiteralPath $exeDeploy)) {
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 
-$portableZip = Join-Path $distDir "FlowGraph-$version-win64-portable.zip"
+$portableZip = Join-Path $distDir "FGS-$version-win64-portable.zip"
 if (Test-Path -LiteralPath $portableZip) { Remove-Item -Force -LiteralPath $portableZip }
 Write-Host "==> Creating portable zip: $portableZip"
 Compress-Archive -Path (Join-Path $deployDir "*") -DestinationPath $portableZip -Force
 
-$setupExe = Join-Path $distDir "FlowGraph-$version-win64-setup.exe"
+$setupExe = Join-Path $distDir "FGS-$version-win64-setup.exe"
 
 if (-not $Iscc) {
     $candidates = @(
@@ -95,7 +95,7 @@ if (-not $Iscc) {
 if ($Iscc) {
     if (Test-Path -LiteralPath $setupExe) { Remove-Item -Force -LiteralPath $setupExe }
     Write-Host "==> Building installer with Inno Setup"
-    & $Iscc (Join-Path $repoRoot "installer\windows\FlowGraph.iss")
+    & $Iscc (Join-Path $repoRoot "installer\windows\FGS.iss")
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)" }
     if (-not (Test-Path -LiteralPath $setupExe)) {
         throw "Installer not generated: $setupExe"
@@ -115,5 +115,5 @@ $lines = foreach ($file in $artifacts) {
 Set-Content -LiteralPath $checksumFile -Value $lines -Encoding ASCII
 
 Write-Host "Packaging done, artifacts in $distDir :"
-Get-ChildItem -LiteralPath $distDir -Filter "FlowGraph-$version-win64-*" | ForEach-Object { Write-Host "  $($_.Name)" }
+Get-ChildItem -LiteralPath $distDir -Filter "FGS-$version-win64-*" | ForEach-Object { Write-Host "  $($_.Name)" }
 Get-Content -LiteralPath $checksumFile | ForEach-Object { Write-Host "  $_" }

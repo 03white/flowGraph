@@ -20,10 +20,10 @@ done
 CONFIGURE_PRESET="${PRESET%-release}"
 CONFIGURE_PRESET="${CONFIGURE_PRESET%-debug}"
 
-VERSION="$(sed -n 's/^project(FlowGraph VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
-VERSION="${VERSION:-1.3.0}"
-APP="build/${CONFIGURE_PRESET}/Release/FlowGraph.app"
-DMG="dist/FlowGraph-${VERSION}-macOS-arm64.dmg"
+VERSION="$(sed -n 's/^project(FGS VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt | head -1)"
+VERSION="${VERSION:-1.4.0}"
+APP="build/${CONFIGURE_PRESET}/Release/FGS.app"
+DMG="dist/FGS-${VERSION}-macOS-arm64.dmg"
 STAGE="dist/dmg_stage"
 
 if [[ "$SKIP_BUILD" -ne 1 ]]; then
@@ -36,7 +36,7 @@ if [[ ! -d "$APP" ]]; then
 fi
 
 # 1. 架构检查：本期只发布 Apple Silicon
-ARCHS="$(lipo -archs "$APP/Contents/MacOS/FlowGraph")"
+ARCHS="$(lipo -archs "$APP/Contents/MacOS/FGS")"
 echo "检测到架构：$ARCHS"
 if [[ "$ARCHS" != "arm64" ]]; then
   echo "错误：本期只发布 Apple Silicon (arm64)，当前二进制架构为 $ARCHS" >&2
@@ -52,7 +52,8 @@ elif [[ -n "${QT_DIR:-}" && -x "${QT_DIR}/bin/macdeployqt" ]]; then
 elif command -v macdeployqt >/dev/null 2>&1; then
   DEPLOYQT="$(command -v macdeployqt)"
 fi
-if [[ -n "$DEPLOYQT" ]] && otool -L "$APP/Contents/MacOS/FlowGraph" | grep -q "@rpath/Qt"; then
+# 动态 Qt 可能以 @rpath/Qt* 或 Homebrew 绝对路径（/opt/homebrew/opt/qt*/...）链接
+if [[ -n "$DEPLOYQT" ]] && otool -L "$APP/Contents/MacOS/FGS" | grep -Eq "(@rpath/Qt|/Qt[A-Za-z0-9]+\.framework/)"; then
   echo "检测到动态 Qt，执行 macdeployqt..."
   "$DEPLOYQT" "$APP" -always-overwrite
 else
@@ -61,14 +62,14 @@ fi
 
 # 2. 确保图标与版本信息完整
 mkdir -p "$APP/Contents/Resources"
-if [[ ! -f "$APP/Contents/Resources/FlowGraph.icns" ]]; then
-  cp resources/icons/app/FlowGraph.icns "$APP/Contents/Resources/FlowGraph.icns"
+if [[ ! -f "$APP/Contents/Resources/FGS.icns" ]]; then
+  cp resources/icons/app/FGS.icns "$APP/Contents/Resources/FGS.icns"
 fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" \
   "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" \
   "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
-/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile FlowGraph" \
+/usr/libexec/PlistBuddy -c "Set :CFBundleIconFile FGS" \
   "$APP/Contents/Info.plist" >/dev/null 2>&1 || true
 
 # 3. ad-hoc 签名（无 Apple Developer ID）
@@ -82,16 +83,16 @@ mkdir -p "$STAGE" dist
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 cat > "$STAGE/安装说明.txt" <<EOF
-FlowGraph ${VERSION}（macOS Apple Silicon）
+FGS ${VERSION}（macOS Apple Silicon）
 
-1. 将 FlowGraph 拖动到 Applications 文件夹完成安装。
+1. 将 FGS 拖动到 Applications 文件夹完成安装。
 2. 首次打开若提示“无法验证开发者”：
-   - 右键点击 FlowGraph -> 打开 -> 打开；
+   - 右键点击 FGS -> 打开 -> 打开；
    - 或前往“系统设置 -> 隐私与安全性”点击“仍要打开”。
 3. 仅支持 Apple Silicon（M 系列芯片），macOS 11 及以上。
 EOF
 
-hdiutil create -volname "FlowGraph ${VERSION}" -srcfolder "$STAGE" \
+hdiutil create -volname "FGS ${VERSION}" -srcfolder "$STAGE" \
   -ov -format UDZO "$DMG" >/dev/null
 hdiutil verify "$DMG" >/dev/null
 rm -rf "$STAGE"

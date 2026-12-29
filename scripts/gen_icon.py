@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate FlowGraph app icon (PNG) using only the Python standard library.
+"""Generate FGS app icon (legacy v1 design) (PNG) using only the Python standard library.
 
 Design: blue gradient rounded square + white flowchart nodes (rounded rect ->
 diamond -> rounded rect) connected by orthogonal arrows.
