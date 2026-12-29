@@ -8,12 +8,12 @@
 ## 目录结构
 
 ```
-src/core                    与 UI 无关的几何、视口变换、数据模型、图形定义
+src/core                    与 UI 无关的几何、视口变换、数据模型、图形定义、AI 流程图排版与画布指令协议
 src/command                 撤销重做命令栈
 src/io                      文件读写与 PNG / PDF / SVG 导出
 src/render                  渲染公共代码
 src/ui/view                 页面（MainWindow 主窗口、HomePage 首页、LoginPage 登录页）
-src/ui/component/ai         AI 助手面板、历史存储、Markdown 渲染、Mock 流式服务
+src/ui/component/ai         AI 助手面板、历史存储、Markdown 渲染、OpenAI 兼容流式服务
 src/ui/component/button     按钮组件（IconButton、DropdownButton）
 src/ui/component/container  容器组件（Card、CanvasBoard、RibbonPanel）
 src/ui/component/editor     编辑区控件（Canvas 画布、PropertyPanel 属性面板）
@@ -90,9 +90,10 @@ open build/macos-clang-vcpkg/Release/FGS.app
 
 ## 发布与安装包
 
-- 发布文档：`doc/发布/发布文档.md`（v1.4.0，Windows x64 + macOS Apple Silicon）
+- 当前版本：**v1.5.0**（2026-12-29），版本说明见 `doc/发布/v1.5.0-ReleaseNotes.md`
+- 发布文档：`doc/发布/发布文档.md`（v1.5.0，Windows x64 + macOS Apple Silicon）
 - 应用图标：`resources/icons/app/`（以 `flowgraph-icon.svg` 为设计源，含 1024/512/256 PNG、`FGS.icns`、`FGS.ico`）
-- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FGS-1.4.0-macOS-arm64.dmg`）
+- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FGS-1.5.0-macOS-arm64.dmg`）
 - Windows：`scripts/build_windows.bat [build-preset]`（按预设构建并 windeployqt 部署到 `build\deploy`，默认 `windows-msvc-vs2022-release`）→ Inno Setup 编译 `installer/windows/FGS.iss`
 
 ## 当前进度
@@ -105,7 +106,9 @@ open build/macos-clang-vcpkg/Release/FGS.app
 | M3 文本渲染与就地编辑 | 已完成 |
 | M4 撤销栈、文件读写、PNG/SVG/PDF、多页面 | 已完成 |
 | M5 对齐分布、辅助线、美化、双平台打包 | 已完成（P1 范围） |
-| UI / 信息架构 / 登录页 / AI 助手（UX-01～UX-66） | 已完成（v1.4.0，AI/登录为界面与本地演示） |
+| UI / 信息架构 / 登录页 / AI 助手（UX-01～UX-77，v1.5.0） | 已完成（登录为界面演示；AI 已接入真实 OpenAI 兼容接口，支持生成流程图插入画布、右侧抽屉与自由操作当前画布；支持画布循环动画与 GIF 导出） |
+
+> 说明：本文件中 `v1.1`～`v1.58` 等为 UX 功能迭代编号（对应需求编号 UX-01～UX-77）；对外发布版本号以 `CMakeLists.txt` 与 `doc/发布/v1.x.x-ReleaseNotes.md` 为准（当前 **v1.5.0**）。
 
 ## 已实现的交互（M0）
 
@@ -164,7 +167,7 @@ open build/macos-clang-vcpkg/Release/FGS.app
 
 ## 已实现的交互（M4-3 导出）
 
-- 页面页工具栏：导出 PNG / 导出 PDF / 导出 SVG
+- 导出页工具栏：导出 PNG / 导出 PDF / 导出 SVG / 导出 GIF「动图」
 - PNG：可选 1x / 2x / 3x 倍率、可选是否包含背景色
 - PDF：矢量输出，页面尺寸与页面设置一致（1px = 0.75pt），文字可选中
 - SVG：手写生成（不依赖 QtSvg），图形/连接线/文字为原生 SVG 元素，
@@ -221,12 +224,16 @@ open build/macos-clang-vcpkg/Release/FGS.app
 - **首页导航动效 v1.38～v1.43（UX-57～UX-62）**：首页导航选中时背景保持浅灰、文字不变，图标从线性轮廓交叉淡入对应填充态蓝色图标（新增 `*-fill.svg` 与 `ai-assistant-fill.svg`），叠加 220ms 弹起动画，AI 星芒额外 22° 轻旋转
 - **细节修复 v1.44～v1.46（UX-63～UX-65）**：按钮圆角收紧、首页搜索框裁切修复、进入/退出全屏标签让位动画与原生通知监听避免重叠、macOS 标题栏空白区域拖动窗口修复；登录页改为紧凑双栏 760×450 卡片（窗口进入登录收拢至 820×560，左侧流程图动画，右侧账号密码/邮箱/扫码/微信QQ 四种演示方式）
 - **登录页白底 v1.47（UX-66）**：登录页整体改为纯白背景，左侧流程图动画改为白底 + 浅灰点阵 + 蓝色节点高亮/流光粒子
-- **尚未实现**：真实登录鉴权与注册/找回密码、AI 真实服务接入与 AI 页签生成流程图、云文件/协作/回收站/导入/收藏后端、富文本混排、LaTeX 公式渲染、Visio/draw.io 外部格式互通
+- **AI 真实生成流程图 v1.48（UX-67） / 画布右侧 AI 抽屉 v1.49～v1.50（UX-68～UX-69） / 首页对话列居中收窄 v1.51～v1.52（UX-70～UX-71）**：AI 助手接入 OpenAI 兼容接口（DeepSeek / 讯飞星火 / 通义千问 / OpenAI / Ollama，SSE 流式），支持设置弹窗配置 Base URL / API Key / 模型并通过本机 QSettings 保存；模型返回流程图 JSON 后客户端自动分层排版，聊天区显示节点/连线摘要卡片，点击「插入到画布」新建文档并插入可编辑节点与带条件标签连线（支持撤销/重做与页面自适应）；顶部 AI 页签「AI 生成流程图」按钮在文档视图从画布右侧平滑弹出 AI 对话框抽屉（320px 宽、位于工具栏下方与属性面板同高，与属性面板一致可关闭/互斥；从抽屉插入直接落在当前页，已有内容时排列在下方）；首页 AI 助手消息与输入框收窄为居中 760px 对话列（两侧留白最小 160px、输入框加高至 94px）；本地验证可用环境变量 `FGS_AI_BASE_URL` / `FGS_AI_API_KEY` / `FGS_AI_MODEL` 配置
+- **画布 AI 自由绘图 v1.53～v1.56（UX-72～UX-75）**：右侧 AI 抽屉升级为「当前画布 AI 助手」——发送消息时把当前画布序列化为上下文 JSON（页面/图形/连线）并切换画布系统提示词，模型可返回 `add_shape / update_shape / delete / add_connector / update_connector / clear` 画布操作计划（任意图形、位置尺寸、文字颜色、连线路径/线型/箭头/标签等），客户端解析后直接在当前画布执行并播放 420ms 绘制揭示动画，全部子操作通过 `CompositeCommand` 合并为一次撤销/重做；抽屉会话仅保存在内存中、不读写全局历史，切换文档时自动重置；对 `clear` 或命中已有图元的 `delete` 等破坏性操作执行前弹出「确认 AI 画布操作」二次确认，取消则不修改画布，继续执行后仍可撤销；空白画布 AI 绘制自动适配页面为至少 760×620 并居中，绘制动画期间不显示蓝色选框/端点手柄
+- **画布循环动画 v1.57（UX-76）**：画布右上角悬浮工具条在属性/网格/适应窗口之后新增「流程图循环动画」开关图标（`anim.svg`）；开启后当前画布进入循环动画（1.8s 周期）：连接线沿起点→终点方向循环流动两个实心绿色粒子（按连接线序号错峰、两端渐入渐出、大小随线宽）；仅影响画布绘制，不修改文档数据、不标脏、不进入撤销栈、不影响导出；切换文档时旧画布停止动画并按按钮状态同步新画布
+- **GIF 动图导出 v1.58（UX-77）**：导出页签新增「导出 GIF」按钮（`anim.svg`），支持倍率 1x/2x/3x，将当前页面的循环动画导出为 GIF89a 无限循环动图（30 帧 × 60ms = 1.8s，绿色粒子沿连接线流动）；内置中位切分 256 色调色板与 LZW 编码，不依赖外部库，成功/失败有统一状态栏与错误弹窗提示
+- **尚未实现**：真实登录鉴权与注册/找回密码、AI 服务后端代理与密钥托管、云文件/协作/回收站/导入/收藏后端、富文本混排、LaTeX 公式渲染、Visio/draw.io 外部格式互通
 
 ## 自测
 
 ```bash
 # 以官方 Qt 预设为例（本机构建目录为 build/macos-clang-ninja/Release）
-./build/macos-clang-ninja/Release/FGS.app/Contents/MacOS/FGS --selftest   # 111 项交互自测
+./build/macos-clang-ninja/Release/FGS.app/Contents/MacOS/FGS --selftest   # 143 项交互自测
 ./build/macos-clang-vcpkg/Release/FGS.app/Contents/MacOS/FGS --demo --screenshot /tmp/fg.png
 ```

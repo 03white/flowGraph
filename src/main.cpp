@@ -2,21 +2,26 @@
 #include "ui/component/button/IconButton.h"
 #include "ui/component/editor/Canvas.h"
 #include "core/Page.h"
+#include "core/Flowchart.h"
 #include "io/ImageExporter.h"
+#include "io/GifExporter.h"
 #include "io/PdfExporter.h"
 #include "io/SvgExporter.h"
 
 #include <QApplication>
 #include <QDir>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileOpenEvent>
 #include <QFont>
 #include <QIcon>
 #include <QImage>
+#include <QImageReader>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
+#include <QAbstractButton>
 #include <QPushButton>
 #include <QTimer>
 #include <QToolButton>
@@ -687,6 +692,267 @@ void runSelfTest(MainWindow &window)
         QApplication::processEvents();
         check(!window.isLoginVisible(), QStringLiteral("登录后进入主界面"));
     }
+
+    // 25. AI 流程图：解析模型 JSON、自动排版、插入画布与撤销重做
+    const QString aiSample = QStringLiteral(
+        "好的，这是一个请假审批流程：\n\n"
+        "```json\n"
+        "{\n"
+        "  \"title\": \"请假审批流程\",\n"
+        "  \"direction\": \"TB\",\n"
+        "  \"nodes\": [\n"
+        "    {\"id\": \"start\", \"label\": \"开始\", \"type\": \"start\"},\n"
+        "    {\"id\": \"submit\", \"label\": \"提交请假申请\", \"type\": \"process\"},\n"
+        "    {\"id\": \"check\", \"label\": \"主管审批通过？\", \"type\": \"decision\"},\n"
+        "    {\"id\": \"archive\", \"label\": \"人事归档\", \"type\": \"process\"},\n"
+        "    {\"id\": \"end\", \"label\": \"结束\", \"type\": \"end\"}\n"
+        "  ],\n"
+        "  \"edges\": [\n"
+        "    {\"from\": \"start\", \"to\": \"submit\"},\n"
+        "    {\"from\": \"submit\", \"to\": \"check\"},\n"
+        "    {\"from\": \"check\", \"to\": \"archive\", \"label\": \"通过\"},\n"
+        "    {\"from\": \"check\", \"to\": \"submit\", \"label\": \"驳回\"},\n"
+        "    {\"from\": \"archive\", \"to\": \"end\"}\n"
+        "  ]\n"
+        "}\n"
+        "```\n");
+    flowchart::Spec parsedSpec;
+    QString parseError;
+    const bool parsed = flowchart::parseSpec(aiSample, &parsedSpec, &parseError);
+    check(parsed && parsedSpec.nodes.size() == 5 && parsedSpec.edges.size() == 5
+              && parsedSpec.title == QStringLiteral("请假审批流程"),
+          QStringLiteral("AI 流程图 JSON 从 Markdown 代码块解析成功"));
+    const flowchart::Layout aiLayout = flowchart::layoutSpec(parsedSpec, QSizeF(1123, 794));
+    bool kindsOk = aiLayout.nodes.size() == 5;
+    for (const flowchart::PositionedNode &node : aiLayout.nodes) {
+        if (node.node.id == QStringLiteral("start") && node.kind != shapes::Kind::RoundRect)
+            kindsOk = false;
+        if (node.node.id == QStringLiteral("check") && node.kind != shapes::Kind::Diamond)
+            kindsOk = false;
+    }
+    check(kindsOk && aiLayout.requiredSize.width() > 0 && aiLayout.edges.size() == 5,
+          QStringLiteral("AI 流程图节点类型映射与自动排版正确"));
+    check(window.findChild<QWidget *>(QStringLiteral("AiSettingsButton")) != nullptr,
+          QStringLiteral("AI 助手页包含服务设置按钮"));
+    window.newBlankDocument();
+    QApplication::processEvents();
+    Canvas *aiCanvas = window.canvas();
+    if (aiCanvas) {
+        const int itemsBefore = aiCanvas->itemCount();
+        const int connectorsBefore = aiCanvas->connectorCount();
+        const bool inserted = aiCanvas->insertFlowchart(parsedSpec, &parseError);
+        check(inserted && aiCanvas->itemCount() == itemsBefore + 5
+                  && aiCanvas->connectorCount() == connectorsBefore + 5
+                  && aiCanvas->page().name == QStringLiteral("请假审批流程"),
+              QStringLiteral("AI 流程图插入画布：5 节点 + 5 连线"));
+        aiCanvas->undo();
+        check(aiCanvas->itemCount() == itemsBefore
+                  && aiCanvas->connectorCount() == connectorsBefore,
+              QStringLiteral("撤销可完整移除 AI 流程图"));
+        aiCanvas->redo();
+        check(aiCanvas->itemCount() == itemsBefore + 5
+                  && aiCanvas->connectorCount() == connectorsBefore + 5,
+              QStringLiteral("重做可恢复 AI 流程图"));
+    }
+
+    // 26. 顶部 AI 页签按钮：右侧 AI 抽屉动画展开 / 关闭
+    window.selectRibbonTab(4);
+    QApplication::processEvents();
+    auto *aiGenerateButton =
+        qobject_cast<QAbstractButton *>(window.findChild<QWidget *>(QStringLiteral("AiGenerateButton")));
+    auto *aiDrawer = window.findChild<QWidget *>(QStringLiteral("AiDrawer"));
+    auto *aiDrawerPanel = window.findChild<QWidget *>(QStringLiteral("AiDrawerPanel"));
+    check(aiGenerateButton && aiDrawer && aiDrawerPanel
+              && aiDrawerPanel->findChild<QWidget *>(QStringLiteral("AiDrawerCloseButton")) != nullptr,
+          QStringLiteral("AI 右侧对话框抽屉与关闭按钮存在"));
+    if (aiGenerateButton && aiDrawer) {
+        aiGenerateButton->click();
+        QEventLoop openLoop;
+        QTimer::singleShot(350, &openLoop, &QEventLoop::quit);
+        openLoop.exec();
+        check(aiDrawer->isVisible() && aiDrawer->width() >= 300 && aiDrawer->width() <= 360,
+              QStringLiteral("点击 AI 生成流程图按钮后右侧抽屉动画展开（窄高 320px）"));
+        auto *ribbonHolder = window.findChild<QWidget *>(QStringLiteral("RibbonHolder"));
+        if (ribbonHolder) {
+            const int drawerTop = aiDrawer->mapTo(&window, QPoint(0, 0)).y();
+            const int ribbonBottom =
+                ribbonHolder->mapTo(&window, QPoint(0, ribbonHolder->height())).y();
+            check(drawerTop >= ribbonBottom,
+                  QStringLiteral("AI 抽屉位于工具栏下方，不遮挡工具栏"));
+        }
+        auto *closeButton = qobject_cast<QAbstractButton *>(
+            aiDrawerPanel ? aiDrawerPanel->findChild<QWidget *>(QStringLiteral("AiDrawerCloseButton"))
+                          : nullptr);
+        if (closeButton) {
+            closeButton->click();
+            QEventLoop closeLoop;
+            QTimer::singleShot(350, &closeLoop, &QEventLoop::quit);
+            closeLoop.exec();
+        }
+        check(!aiDrawer->isVisible() || aiDrawer->width() == 0,
+              QStringLiteral("点击关闭按钮后 AI 抽屉动画收起"));
+    }
+
+    // 27. AI 画布指令：解析、上下文、执行、组合撤销重做与破坏性操作风险评估
+    window.newBlankDocument();
+    QApplication::processEvents();
+    Canvas *actionCanvas = window.canvas();
+    if (actionCanvas) {
+        const QString planSample = QStringLiteral(
+            "好的，我来画两个图形并连接：\n\n"
+            "```json\n"
+            "{\n"
+            "  \"title\": \"画布测试\",\n"
+            "  \"actions\": [\n"
+            "    {\"op\": \"add_shape\", \"id\": \"a\", \"shape\": \"ellipse\", \"label\": \"起点\", \"width\": 120, \"height\": 120},\n"
+            "    {\"op\": \"add_shape\", \"id\": \"b\", \"shape\": \"roundrect\", \"label\": \"步骤\"},\n"
+            "    {\"op\": \"add_connector\", \"id\": \"e1\", \"from\": \"a\", \"to\": \"b\", \"label\": \"下一步\", \"route\": \"curve\", \"lineStyle\": \"dashed\"}\n"
+            "  ]\n"
+            "}\n"
+            "```\n");
+        aiactions::Plan plan;
+        QString planError;
+        const bool parsedPlan = aiactions::parsePlan(planSample, &plan, &planError);
+        check(parsedPlan && plan.actions.size() == 3 && plan.title == QStringLiteral("画布测试")
+                  && plan.actions.at(0).op == aiactions::Op::AddShape
+                  && plan.actions.at(1).op == aiactions::Op::AddShape
+                  && plan.actions.at(2).op == aiactions::Op::AddConnector,
+              QStringLiteral("AI 画布指令 JSON 从 Markdown 代码块解析成功"));
+        const QString strippedPlan = aiactions::stripPlanBlock(planSample);
+        check(strippedPlan.contains(QStringLiteral("我来画两个图形"))
+                  && !strippedPlan.contains(QStringLiteral("add_shape")),
+              QStringLiteral("AI 画布指令代码块可从聊天展示中移除"));
+        check(aiactions::shapeKindFromName(QStringLiteral("ellipse")) == shapes::Kind::Ellipse
+                  && aiactions::shapeKindFromName(QStringLiteral("database")) == shapes::Kind::Cylinder
+                  && aiactions::anchorFromName(QStringLiteral("right")) == 1
+                  && aiactions::routeFromName(QStringLiteral("elbow"), -1) == 1
+                  && aiactions::arrowFromName(QStringLiteral("none"), -1) == 0
+                  && aiactions::lineStyleFromName(QStringLiteral("dashed"), Qt::SolidLine)
+                         == Qt::DashLine,
+              QStringLiteral("AI 画布指令名称归一化（图形/锚点/路由/箭头/线型）正确"));
+        check(!actionCanvas->assessAiDestruction(plan).destructive(),
+              QStringLiteral("仅新增图形的 AI 计划不判定为破坏性操作"));
+        const bool appliedPlan = actionCanvas->applyAiActions(plan, &planError, false);
+        check(appliedPlan && actionCanvas->itemCount() == 2 && actionCanvas->connectorCount() == 1
+                  && actionCanvas->page().connectors.first()->route == 2
+                  && actionCanvas->page().connectors.first()->label == QStringLiteral("下一步"),
+              QStringLiteral("AI 画布指令执行：2 个图形 + 1 条曲线虚线连线"));
+        const QString contextJson = actionCanvas->aiCanvasContextJson();
+        check(contextJson.contains(QStringLiteral("\"shapes\""))
+                  && contextJson.contains(QStringLiteral("起点"))
+                  && contextJson.contains(QStringLiteral("下一步")),
+              QStringLiteral("AI 画布上下文 JSON 包含当前图形与连线"));
+        actionCanvas->undo();
+        check(actionCanvas->itemCount() == 0 && actionCanvas->connectorCount() == 0,
+              QStringLiteral("撤销可一次完整回退 AI 画布指令组合"));
+        actionCanvas->redo();
+        check(actionCanvas->itemCount() == 2 && actionCanvas->connectorCount() == 1,
+              QStringLiteral("重做可恢复 AI 画布指令组合"));
+
+        const QString startId = actionCanvas->page().items.first()->id;
+        const QString updateJson = QStringLiteral(
+            "```json\n{\"title\":\"改样式\",\"actions\":[{\"op\":\"update_shape\",\"id\":\"%1\","
+            "\"label\":\"更新后的起点\",\"fill\":\"#FFF2CC\"}]}\n```")
+            .arg(startId);
+        aiactions::Plan updatePlan;
+        const bool parsedUpdate = aiactions::parsePlan(updateJson, &updatePlan);
+        const bool appliedUpdate =
+            parsedUpdate && actionCanvas->applyAiActions(updatePlan, &planError, false);
+        ShapeItem *updatedItem = actionCanvas->page().itemById(startId);
+        check(appliedUpdate && updatedItem && updatedItem->text == QStringLiteral("更新后的起点")
+                  && updatedItem->style.fill == QColor(QStringLiteral("#FFF2CC")),
+              QStringLiteral("AI 画布指令可更新已有图形文字与填充色"));
+        actionCanvas->undo();
+        updatedItem = actionCanvas->page().itemById(startId);
+        check(updatedItem && updatedItem->text == QStringLiteral("起点")
+                  && updatedItem->style.fill != QColor(QStringLiteral("#FFF2CC"))
+                  && actionCanvas->itemCount() == 2,
+              QStringLiteral("撤销可回退 AI 对已有图形的修改"));
+
+        const QString deleteJson = QStringLiteral(
+            "```json\n{\"actions\":[{\"op\":\"delete\",\"id\":\"%1\"}]}\n```")
+            .arg(startId);
+        aiactions::Plan deletePlan;
+        const bool parsedDelete = aiactions::parsePlan(deleteJson, &deletePlan);
+        const aiactions::Destruction deleteRisk = actionCanvas->assessAiDestruction(deletePlan);
+        check(parsedDelete && deleteRisk.destructive() && deleteRisk.deletedShapes == 1
+                  && !deleteRisk.clearsCanvas,
+              QStringLiteral("删除已有图形的 AI 计划判定为破坏性操作"));
+        const bool appliedDelete =
+            parsedDelete && actionCanvas->applyAiActions(deletePlan, &planError, false);
+        check(appliedDelete && actionCanvas->itemCount() == 1 && actionCanvas->connectorCount() == 0,
+              QStringLiteral("AI 画布指令删除图形时级联删除其连线"));
+        actionCanvas->undo();
+        check(actionCanvas->itemCount() == 2 && actionCanvas->connectorCount() == 1,
+              QStringLiteral("撤销可恢复被 AI 删除的图形与连线"));
+
+        const QString clearJson = QStringLiteral(
+            "```json\n{\"actions\":[{\"op\":\"clear\"}]}\n```");
+        aiactions::Plan clearPlan;
+        const bool parsedClear = aiactions::parsePlan(clearJson, &clearPlan);
+        const aiactions::Destruction clearRisk = actionCanvas->assessAiDestruction(clearPlan);
+        check(parsedClear && clearRisk.destructive() && clearRisk.clearsCanvas,
+              QStringLiteral("清空非空画布的 AI 计划判定为破坏性操作"));
+        const bool appliedClear =
+            parsedClear && actionCanvas->applyAiActions(clearPlan, &planError, false);
+        check(appliedClear && actionCanvas->itemCount() == 0 && actionCanvas->connectorCount() == 0,
+              QStringLiteral("AI 画布指令 clear 清空当前画布"));
+        actionCanvas->undo();
+        check(actionCanvas->itemCount() == 2 && actionCanvas->connectorCount() == 1,
+              QStringLiteral("撤销可恢复 AI 清空的画布内容"));
+    }
+
+    // 28. 画布右上角悬浮工具条：流程图循环动画开关
+    auto *animButton = qobject_cast<QAbstractButton *>(
+        window.findChild<QWidget *>(QStringLiteral("CanvasAnimButton")));
+    check(animButton && animButton->isCheckable() && !animButton->isChecked(),
+          QStringLiteral("画布右上角悬浮工具条包含循环动画开关（位于属性/网格/适应窗口之后）"));
+    if (animButton && actionCanvas) {
+        animButton->click();
+        QApplication::processEvents();
+        check(animButton->isChecked() && actionCanvas->isFlowAnimationEnabled(),
+              QStringLiteral("点击循环动画开关后当前画布开启循环动画"));
+        animButton->click();
+        QApplication::processEvents();
+        check(!animButton->isChecked() && !actionCanvas->isFlowAnimationEnabled(),
+              QStringLiteral("再次点击循环动画开关后停止循环动画"));
+    }
+
+    // 29. GIF 动图导出：导出页签入口 + 小型页面导出与多帧校验
+    check(window.findChild<QWidget *>(QStringLiteral("ExportGifButton")) != nullptr,
+          QStringLiteral("导出页签包含导出 GIF 按钮"));
+    {
+        Page tinyPage;
+        tinyPage.size = QSizeF(160, 100);
+        auto *left = new ShapeItem(shapes::Kind::Rect, QRectF(10, 30, 50, 40));
+        left->setText(QStringLiteral("A"));
+        tinyPage.add(left);
+        auto *right = new ShapeItem(shapes::Kind::Ellipse, QRectF(100, 30, 50, 40));
+        right->setText(QStringLiteral("B"));
+        tinyPage.add(right);
+        auto *conn = new Connector();
+        conn->from.itemId = left->id;
+        conn->from.anchor = 1;
+        conn->to.itemId = right->id;
+        conn->to.anchor = 3;
+        tinyPage.addConnector(conn);
+        const QString gifPath = QDir::tempPath() + QStringLiteral("/fgs_selftest.gif");
+        QString gifError;
+        const bool exported = GifExporter::exportGif(tinyPage, gifPath, 1, 6, 60, &gifError);
+        QFile gifFile(gifPath);
+        QByteArray gifBytes;
+        if (gifFile.open(QIODevice::ReadOnly))
+            gifBytes = gifFile.readAll();
+        gifFile.close();
+        check(exported && gifBytes.startsWith("GIF89a") && gifBytes.contains("NETSCAPE2.0")
+                  && gifBytes.endsWith('\x3B'),
+              QStringLiteral("导出 GIF 成功并生成 GIF89a 无限循环文件"));
+        QImageReader gifReader(gifPath);
+        const bool readable = gifReader.canRead() && gifReader.size() == QSize(160, 100)
+                              && gifReader.imageCount() >= 2;
+        check(readable, QStringLiteral("导出 GIF 可被读取且包含多帧动画"));
+        QFile::remove(gifPath);
+    }
 }
 
 } // namespace
@@ -701,7 +967,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("FlowGraph"));
     app.setApplicationDisplayName(QStringLiteral("FGS"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.4.0"));
+    app.setApplicationVersion(QStringLiteral("1.5.0"));
     applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 

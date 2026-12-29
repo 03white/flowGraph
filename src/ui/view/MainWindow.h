@@ -8,6 +8,7 @@
 
 #include <memory>
 
+class AiAssistantPanel;
 class Canvas;
 class DropdownButton;
 class IconButton;
@@ -106,6 +107,9 @@ private:
     void positionDrawerCard();
     void buildStatusBar();
     void buildPropertyDock();
+    void buildAiDock();
+    void positionAiDrawerCard();
+    void setAiDrawerOpen(bool open, bool animate = true);
     void applyStyle();
 
     void addShapeGroup(QVBoxLayout *layout, const QString &title,
@@ -154,6 +158,7 @@ private:
     void exportPng();
     void exportPdf();
     void exportSvg();
+    void exportGif();
     void copyAsImage();
     QString suggestedExportPath(const QString &extension) const;
     void setGridVisible(bool on);
@@ -167,6 +172,9 @@ private:
     void swapPageOrientation();
     void showTemplateMenu();
     void applyBuiltinTemplate(int index);
+    void promptAiGenerateFlowchart();
+    void insertAiFlowchart(const QString &sourceText);
+    void applyAiDrawingToCurrentCanvas(const QString &sourceText);
     void doAutosave();
     void checkAutosaveRecovery();
     void clearAutosave();
@@ -228,11 +236,19 @@ private:
     QWidget *m_propertyDrawer = nullptr;
     QVariantAnimation *m_drawerAnim = nullptr;
     int m_drawerWidth = 0;
+    QWidget *m_aiDrawerCard = nullptr;
+    QWidget *m_aiDrawer = nullptr;
+    QVariantAnimation *m_aiDrawerAnim = nullptr;
+    int m_aiDrawerWidth = 0;
+    bool m_aiDrawerOpen = false;
+    AiAssistantPanel *m_aiDrawerPanel = nullptr;
+    Canvas *m_aiDrawerCanvas = nullptr;
     QGridLayout *m_contentGrid = nullptr;
     QWidget *m_canvasColumn = nullptr;
     QWidget *m_floatingTools = nullptr;
     IconButton *m_propertyButton = nullptr;
     IconButton *m_railGridButton = nullptr;
+    IconButton *m_railAnimButton = nullptr;
     IconButton *m_ribbonGridButton = nullptr;
     DropdownButton *m_pageSizeCombo = nullptr;
     DropdownButton *m_zoomCombo = nullptr;

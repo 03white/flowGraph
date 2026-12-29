@@ -1,8 +1,8 @@
-﻿; FGS 1.4.0 Windows 安装脚本（Inno Setup 6）
+﻿; FGS 1.5.0 Windows 安装脚本（Inno Setup 6）
 ; 使用前请先在仓库根目录执行 scripts\build_windows.bat，确保 build\deploy 内容完整。
 
 #define MyAppName "FGS 流程图"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
 #define MyAppPublisher "FGS"
 #define MyAppExeName "FGS.exe"
 #define RepoRoot "..\.."

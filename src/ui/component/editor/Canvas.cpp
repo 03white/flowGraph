@@ -20,9 +20,13 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QResizeEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScrollBar>
 #include <QTextCursor>
 #include <QTextEdit>
+#include <QTimer>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -100,6 +104,24 @@ Canvas::Canvas(QWidget *parent)
         if (!m_suppressModified && (m_stack.canUndo() || m_stack.canRedo()))
             setModified(true);
     });
+
+    m_aiRevealTimer = new QTimer(this);
+    m_aiRevealTimer->setInterval(16);
+    connect(m_aiRevealTimer, &QTimer::timeout, this, [this] {
+        if (!m_aiRevealClock.isValid()) {
+            m_aiRevealTimer->stop();
+            return;
+        }
+        if (m_aiRevealClock.elapsed() >= m_aiRevealEndMs) {
+            clearAiReveal();
+            return;
+        }
+        viewport()->update();
+    });
+
+    m_flowAnimTimer = new QTimer(this);
+    m_flowAnimTimer->setInterval(16);
+    connect(m_flowAnimTimer, &QTimer::timeout, this, [this] { viewport()->update(); });
 
     updateScrollBars();
 }
@@ -179,6 +201,23 @@ void Canvas::setGridSize(double worldUnits)
 void Canvas::setGridVisible(bool visible)
 {
     setPageSetup(page().size, page().background, page().gridSize, visible, page().snapToGrid);
+}
+
+void Canvas::setFlowAnimationEnabled(bool enabled)
+{
+    if (m_flowAnimEnabled == enabled)
+        return;
+    m_flowAnimEnabled = enabled;
+    if (enabled) {
+        m_flowAnimClock.restart();
+        if (m_flowAnimTimer)
+            m_flowAnimTimer->start();
+    } else {
+        if (m_flowAnimTimer)
+            m_flowAnimTimer->stop();
+        m_flowAnimClock.invalidate();
+    }
+    viewport()->update();
 }
 
 void Canvas::setSnapToGrid(bool on)
@@ -399,18 +438,61 @@ void Canvas::paintItems(QPainter &painter)
     painter.save();
     painter.setTransform(vt.toView(), true);
 
+    const qint64 revealNow = m_aiRevealClock.isValid() ? m_aiRevealClock.elapsed() : -1;
+    const bool flowAnim = m_flowAnimEnabled && m_flowAnimClock.isValid();
+    const qreal flowPhase =
+        flowAnim ? qreal(m_flowAnimClock.elapsed() % 1800) / 1800.0 : 0.0;
+
     // 连接线统一绘制在图元下方
-    for (Connector *connector : page().connectors) {
+    for (int ci = 0; ci < page().connectors.size(); ++ci) {
+        Connector *connector = page().connectors.at(ci);
         if (!connector->boundingRect(page()).intersects(visibleWorld))
             continue;
+        if (revealNow >= 0 && m_aiConnectorReveal.contains(connector)) {
+            const AiReveal reveal = m_aiConnectorReveal.value(connector);
+            if (revealNow < reveal.startMs)
+                continue;
+            const qreal raw = reveal.duration > 0
+                                  ? qBound(0.0, qreal(revealNow - reveal.startMs) / reveal.duration, 1.0)
+                                  : 1.0;
+            if (raw < 1.0) {
+                const qreal eased = 1.0 - std::pow(1.0 - raw, 3.0);
+                paintAiConnectorProgress(painter, connector, eased);
+                continue;
+            }
+        }
         connector->paint(&painter, page());
+        if (flowAnim)
+            paintConnectorFlow(painter, connector, flowPhase, ci);
     }
 
-    for (ShapeItem *item : page().items) {
+    for (int si = 0; si < page().items.size(); ++si) {
+        ShapeItem *item = page().items.at(si);
         if (item->hidden)
             continue;
         if (!item->boundingRect().intersects(visibleWorld))
             continue;
+        if (revealNow >= 0 && m_aiShapeReveal.contains(item)) {
+            const AiReveal reveal = m_aiShapeReveal.value(item);
+            if (revealNow < reveal.startMs)
+                continue;
+            const qreal raw = reveal.duration > 0
+                                  ? qBound(0.0, qreal(revealNow - reveal.startMs) / reveal.duration, 1.0)
+                                  : 1.0;
+            if (raw < 1.0) {
+                const qreal eased = 1.0 - std::pow(1.0 - raw, 3.0);
+                painter.save();
+                painter.setOpacity(eased);
+                const QPointF center = item->rect.center();
+                const qreal scale = 0.80 + 0.20 * eased;
+                painter.translate(center);
+                painter.scale(scale, scale);
+                painter.translate(-center);
+                item->paint(&painter, false);
+                painter.restore();
+                continue;
+            }
+        }
         item->paint(&painter, item != m_editingItem);
     }
 
@@ -1169,6 +1251,905 @@ Connector *Canvas::addConnectorBetween(ShapeItem *from, int fromAnchor,
     return connector;
 }
 
+bool Canvas::insertFlowchart(const flowchart::Spec &spec, QString *error, bool animate)
+{
+    if (spec.nodes.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("流程图没有节点");
+        return false;
+    }
+    if (m_editingItem)
+        commitTextEditing();
+
+    // 先按内容自然尺寸排版；空白页按内容自适应页面尺寸并居中，已有内容的页面
+    // 将新流程图放置在现有内容下方（水平居中对齐），必要时扩展页面。
+    const QSizeF currentSize = page().size;
+    const bool pageWasEmpty = page().items.isEmpty() && page().connectors.isEmpty();
+    flowchart::Layout layout = flowchart::layoutSpec(spec, QSizeF(0, 0));
+    QRectF contentBounds;
+    for (const flowchart::PositionedNode &node : layout.nodes) {
+        contentBounds = contentBounds.isNull() ? node.rect : contentBounds.united(node.rect);
+    }
+    QSizeF targetSize = currentSize;
+    double offsetX = 0.0;
+    double offsetY = 0.0;
+    if (pageWasEmpty) {
+        const double minWidth = spec.leftToRight ? 980.0 : 760.0;
+        const double minHeight = spec.leftToRight ? 560.0 : 620.0;
+        targetSize = QSizeF(qMax(layout.requiredSize.width(), minWidth),
+                            qMax(layout.requiredSize.height(), minHeight));
+        offsetX = (targetSize.width() - layout.requiredSize.width()) / 2.0;
+        offsetY = (targetSize.height() - layout.requiredSize.height()) / 2.0;
+    } else {
+        QRectF existingBounds;
+        for (ShapeItem *existing : page().items) {
+            const QRectF bounds = existing->boundingRect();
+            existingBounds = existingBounds.isNull() ? bounds : existingBounds.united(bounds);
+        }
+        if (!existingBounds.isNull() && !contentBounds.isNull()) {
+            const double gap = 80.0;
+            const double desiredX = qMax(60.0, existingBounds.center().x() - contentBounds.width() / 2.0);
+            const double desiredY = qMax(60.0, existingBounds.bottom() + gap);
+            offsetX = desiredX - contentBounds.left();
+            offsetY = desiredY - contentBounds.top();
+            const double requiredW = qMax(layout.requiredSize.width(),
+                                          desiredX + contentBounds.width() + 60.0);
+            const double requiredH = qMax(layout.requiredSize.height(),
+                                          desiredY + contentBounds.height() + 60.0);
+            targetSize = QSizeF(qMax(currentSize.width(), requiredW),
+                                qMax(currentSize.height(), requiredH));
+        } else {
+            targetSize = QSizeF(qMax(currentSize.width(), layout.requiredSize.width()),
+                                qMax(currentSize.height(), layout.requiredSize.height()));
+            offsetX = (targetSize.width() - layout.requiredSize.width()) / 2.0;
+            offsetY = (targetSize.height() - layout.requiredSize.height()) / 2.0;
+        }
+    }
+    const bool sizeChanged = targetSize != currentSize;
+    if (sizeChanged) {
+        if (pageWasEmpty) {
+            resetPageSize(targetSize);
+        } else {
+            // 已有内容的页面不调用 resetPageSize（会清空撤销栈），直接扩展页面尺寸
+            page().size = targetSize;
+            updateScrollBars();
+            emit pagesChanged();
+        }
+    }
+    for (flowchart::PositionedNode &node : layout.nodes)
+        node.rect.translate(offsetX, offsetY);
+
+    QHash<QString, ShapeItem *> itemById;
+    QVector<ShapeItem *> shapes;
+    shapes.reserve(layout.nodes.size());
+    for (const flowchart::PositionedNode &positioned : layout.nodes) {
+        auto *item = new ShapeItem(positioned.kind, positioned.rect);
+        const QString type = positioned.node.type;
+        ShapeStyle style = item->style;
+        style.shadow = false;
+        style.lineWidth = 1.5;
+        style.textColor = QColor(0x1F, 0x23, 0x29);
+        style.textAlign = Qt::AlignCenter;
+        QFont textFont = font();
+        textFont.setPixelSize(14);
+        style.textFont = textFont;
+        style.textSize = 14;
+        if (type == QLatin1String("start-end")) {
+            style.fill = QColor(0xEA, 0xF2, 0xFF);
+            style.stroke = QColor(0x4A, 0x7A, 0xF0);
+            style.radius = positioned.rect.height() / 2.0;
+        } else if (type == QLatin1String("decision")) {
+            style.fill = QColor(0xFF, 0xF7, 0xE6);
+            style.stroke = QColor(0xF0, 0xA0, 0x20);
+            style.radius = 4.0;
+        } else if (type == QLatin1String("io")) {
+            style.fill = QColor(0xEA, 0xF7, 0xEF);
+            style.stroke = QColor(0x2B, 0xA4, 0x71);
+            style.radius = 4.0;
+        } else if (type == QLatin1String("document")) {
+            style.fill = QColor(0xF3, 0xEE, 0xFF);
+            style.stroke = QColor(0x7B, 0x61, 0xFF);
+            style.radius = 6.0;
+        } else if (type == QLatin1String("database")) {
+            style.fill = QColor(0xEA, 0xF4, 0xFF);
+            style.stroke = QColor(0x3B, 0x7D, 0xD8);
+            style.radius = 6.0;
+        } else if (type == QLatin1String("ellipse")) {
+            style.fill = QColor(0xF5, 0xF6, 0xF8);
+            style.stroke = QColor(0x86, 0x90, 0x9C);
+            style.radius = 12.0;
+        } else {
+            style.fill = QColor(0xFF, 0xFF, 0xFF);
+            style.stroke = QColor(0xC9, 0xCD, 0xD4);
+            style.radius = 8.0;
+        }
+        item->style = style;
+        item->setText(positioned.node.label);
+        itemById.insert(positioned.node.id, item);
+        shapes.append(item);
+    }
+
+    QVector<Connector *> connectors;
+    connectors.reserve(layout.edges.size());
+    for (const flowchart::PositionedEdge &positioned : layout.edges) {
+        ShapeItem *from = itemById.value(positioned.edge.from);
+        ShapeItem *to = itemById.value(positioned.edge.to);
+        if (!from || !to)
+            continue;
+        auto *connector = new Connector();
+        connector->id = Connector::makeId();
+        connector->from.itemId = from->id;
+        connector->from.anchor = positioned.fromAnchor;
+        connector->to.itemId = to->id;
+        connector->to.anchor = positioned.toAnchor;
+        connector->style.stroke = QColor(0x6B, 0x77, 0x8C);
+        connector->style.lineWidth = 1.5;
+        connector->style.lineStyle = Qt::SolidLine;
+        connector->startArrow = int(ArrowStyle::None);
+        connector->endArrow = int(ArrowStyle::Solid);
+        connector->route = int(RouteStyle::Orthogonal);
+        connector->label = positioned.edge.label;
+        connector->labelBg = QColor(0xFF, 0xFF, 0xFF, 230);
+        connectors.append(connector);
+    }
+
+    m_stack.push(new AddItemsCommand(&page(), shapes, connectors));
+
+    m_selection.clear();
+    if (!animate) {
+        for (ShapeItem *shape : shapes)
+            m_selection.insert(shape);
+    }
+    m_selectedConnector = nullptr;
+
+    if (pageWasEmpty && !spec.title.trimmed().isEmpty())
+        page().name = spec.title.trimmed().left(32);
+    if (sizeChanged) {
+        updateScrollBars();
+        emit pagesChanged();
+    }
+    notifyCounts();
+    setModified(true);
+    if (animate)
+        startAiReveal(shapes, connectors);
+    emit notification(QStringLiteral("已插入 AI 流程图：%1 个节点，%2 条连线")
+                          .arg(shapes.size())
+                          .arg(connectors.size()));
+    return true;
+}
+
+bool Canvas::applyAiActions(const aiactions::Plan &plan, QString *error, bool animate)
+{
+    if (plan.actions.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("没有可执行的画布指令");
+        return false;
+    }
+    if (m_editingItem)
+        commitTextEditing();
+    clearAiReveal();
+    const bool pageWasEmpty = page().items.isEmpty() && page().connectors.isEmpty();
+
+    auto colorFromJson = [](const QJsonValue &value, const QColor &fallback, bool *explicitNone = nullptr) {
+        if (explicitNone)
+            *explicitNone = false;
+        if (!value.isString())
+            return fallback;
+        const QString text = value.toString().trimmed();
+        if (text.isEmpty())
+            return fallback;
+        if (text.compare(QLatin1String("none"), Qt::CaseInsensitive) == 0
+            || text.compare(QLatin1String("transparent"), Qt::CaseInsensitive) == 0) {
+            if (explicitNone)
+                *explicitNone = true;
+            return QColor(0, 0, 0, 0);
+        }
+        const QColor color(text);
+        return color.isValid() ? color : fallback;
+    };
+
+    auto mutateShapeStyleFromJson = [&](ShapeStyle &style, const QJsonObject &obj) {
+        if (obj.contains(QStringLiteral("fill"))) {
+            bool none = false;
+            const QColor c = colorFromJson(obj.value(QStringLiteral("fill")), style.fill, &none);
+            if (none) {
+                style.filled = false;
+            } else {
+                style.fill = c;
+                style.filled = true;
+            }
+        }
+        if (obj.contains(QStringLiteral("filled")))
+            style.filled = obj.value(QStringLiteral("filled")).toBool(style.filled);
+        if (obj.contains(QStringLiteral("stroke"))) {
+            const QColor c = colorFromJson(obj.value(QStringLiteral("stroke")), style.stroke);
+            style.stroke = c;
+        }
+        if (obj.contains(QStringLiteral("lineWidth")))
+            style.lineWidth = std::clamp(obj.value(QStringLiteral("lineWidth")).toDouble(style.lineWidth),
+                                         0.2, 20.0);
+        if (obj.contains(QStringLiteral("lineStyle")))
+            style.lineStyle = aiactions::lineStyleFromName(
+                obj.value(QStringLiteral("lineStyle")).toString(), style.lineStyle);
+        if (obj.contains(QStringLiteral("radius")))
+            style.radius = std::clamp(obj.value(QStringLiteral("radius")).toDouble(style.radius),
+                                      0.0, 200.0);
+        if (obj.contains(QStringLiteral("shadow")))
+            style.shadow = obj.value(QStringLiteral("shadow")).toBool(style.shadow);
+        if (obj.contains(QStringLiteral("textColor")))
+            style.textColor = colorFromJson(obj.value(QStringLiteral("textColor")), style.textColor);
+        else if (obj.contains(QStringLiteral("fontColor")))
+            style.textColor = colorFromJson(obj.value(QStringLiteral("fontColor")), style.textColor);
+        if (obj.contains(QStringLiteral("fontSize"))) {
+            const int size = std::clamp(obj.value(QStringLiteral("fontSize")).toInt(style.textSize),
+                                        6, 96);
+            style.textSize = size;
+            if (!style.textFont.family().isEmpty())
+                style.textFont.setPixelSize(size);
+        }
+        if (obj.contains(QStringLiteral("bold")))
+            style.textFont.setBold(obj.value(QStringLiteral("bold")).toBool(false));
+        if (obj.contains(QStringLiteral("italic")))
+            style.textFont.setItalic(obj.value(QStringLiteral("italic")).toBool(false));
+        if (obj.contains(QStringLiteral("textAlign"))) {
+            const QString align = obj.value(QStringLiteral("textAlign")).toString().toLower();
+            if (align == QLatin1String("left"))
+                style.textAlign = Qt::AlignLeft | Qt::AlignVCenter;
+            else if (align == QLatin1String("right"))
+                style.textAlign = Qt::AlignRight | Qt::AlignVCenter;
+            else
+                style.textAlign = Qt::AlignCenter;
+        }
+    };
+
+    auto applyRectFields = [](const QJsonObject &obj, QRectF &rect) {
+        double x = rect.x();
+        double y = rect.y();
+        double w = rect.width();
+        double h = rect.height();
+        if (obj.contains(QStringLiteral("x")))
+            x = obj.value(QStringLiteral("x")).toDouble(x);
+        if (obj.contains(QStringLiteral("y")))
+            y = obj.value(QStringLiteral("y")).toDouble(y);
+        if (obj.contains(QStringLiteral("width")))
+            w = std::max(kMinItemSize, obj.value(QStringLiteral("width")).toDouble(w));
+        if (obj.contains(QStringLiteral("height")))
+            h = std::max(kMinItemSize, obj.value(QStringLiteral("height")).toDouble(h));
+        rect = QRectF(x, y, w, h);
+    };
+
+    QVector<Command *> commands;
+    QVector<ShapeItem *> newShapes;
+    QVector<Connector *> newConnectors;
+    QVector<ShapeItem *> autoShapes;
+    QHash<QString, ShapeItem *> localShapes;
+    QHash<QString, Connector *> localConnectors;
+    QSet<ShapeItem *> touchedShapes;
+    Connector *touchedConnector = nullptr;
+    bool pageExpanded = false;
+    bool hasClearAction = false;
+
+    for (ShapeItem *item : page().items)
+        localShapes.insert(item->id, item);
+    for (Connector *connector : page().connectors)
+        localConnectors.insert(connector->id, connector);
+
+    auto applyCommandNow = [&](Command *command) {
+        if (!command)
+            return;
+        command->redo();
+        commands.append(command);
+    };
+
+    auto makeDefaultStyle = [&](ShapeStyle &style) {
+        style.shadow = false;
+        style.lineWidth = std::max(style.lineWidth, 1.4);
+        style.textAlign = Qt::AlignCenter;
+        QFont textFont = font();
+        textFont.setPixelSize(14);
+        style.textFont = textFont;
+        style.textSize = 14;
+    };
+
+    // 第一遍：创建所有 add_shape，先完成自动摆放，供后续 add_connector 计算锚点
+    int localCounter = 0;
+    for (const aiactions::Action &action : plan.actions) {
+        if (action.op != aiactions::Op::AddShape)
+            continue;
+        const QJsonObject &obj = action.data;
+        QString shapeName = obj.value(QStringLiteral("shape")).toString();
+        if (shapeName.isEmpty())
+            shapeName = obj.value(QStringLiteral("type")).toString();
+        const shapes::Kind kind = aiactions::shapeKindFromName(shapeName);
+        QSizeF size = defaultSize(kind);
+        if (obj.contains(QStringLiteral("width")))
+            size.setWidth(std::max(kMinItemSize, obj.value(QStringLiteral("width")).toDouble(size.width())));
+        if (obj.contains(QStringLiteral("height")))
+            size.setHeight(std::max(kMinItemSize, obj.value(QStringLiteral("height")).toDouble(size.height())));
+        if (kind == shapes::Kind::Ellipse && !obj.contains(QStringLiteral("width"))
+            && !obj.contains(QStringLiteral("height"))) {
+            size = QSizeF(140, 140);
+        }
+        auto *item = new ShapeItem(kind, QRectF(QPointF(0, 0), size));
+        QString label = obj.value(QStringLiteral("label")).toString();
+        if (label.isEmpty())
+            label = obj.value(QStringLiteral("text")).toString();
+        if (label.isEmpty() && kind == shapes::Kind::Ellipse)
+            label = QStringLiteral("圆");
+        item->setText(label);
+        ShapeStyle style = item->style;
+        makeDefaultStyle(style);
+        if (kind == shapes::Kind::Rect || kind == shapes::Kind::RoundRect)
+            style.fill = QColor(0xFF, 0xFF, 0xFF);
+        mutateShapeStyleFromJson(style, obj);
+        item->style = style;
+        if (obj.contains(QStringLiteral("rotation")))
+            item->rotation = obj.value(QStringLiteral("rotation")).toDouble(0.0);
+
+        const bool hasPos = obj.contains(QStringLiteral("x")) && obj.contains(QStringLiteral("y"));
+        if (hasPos)
+            item->rect.moveTopLeft(QPointF(obj.value(QStringLiteral("x")).toDouble(),
+                                           obj.value(QStringLiteral("y")).toDouble()));
+        else
+            autoShapes.append(item);
+
+        QString localId = action.id;
+        if (localId.isEmpty())
+            localId = QStringLiteral("ai_%1").arg(++localCounter);
+        localShapes.insert(localId, item);
+        newShapes.append(item);
+    }
+
+    if (!autoShapes.isEmpty()) {
+        QRectF existingBounds;
+        for (ShapeItem *existing : page().items) {
+            if (existing->hidden)
+                continue;
+            const QRectF b = existing->boundingRect();
+            existingBounds = existingBounds.isNull() ? b : existingBounds.united(b);
+        }
+        const double pageW = page().size.width();
+        const double pageH = page().size.height();
+        const double gap = 60.0;
+        double rowWidth = gap * double(std::max(0, int(autoShapes.size()) - 1));
+        double maxHeight = 0.0;
+        for (ShapeItem *item : autoShapes) {
+            rowWidth += item->rect.width();
+            maxHeight = std::max(maxHeight, item->rect.height());
+        }
+        const double startX = rowWidth <= pageW - 80.0
+                                  ? std::max(40.0, (pageW - rowWidth) / 2.0)
+                                  : 60.0;
+        double y = existingBounds.isNull()
+                       ? std::max(60.0, (pageH - maxHeight) / 2.0)
+                       : existingBounds.bottom() + 80.0;
+        double x = startX;
+        double rowHeight = 0.0;
+        for (ShapeItem *item : autoShapes) {
+            if (x > startX && x + item->rect.width() > pageW - 60.0) {
+                x = startX;
+                y += rowHeight + gap;
+                rowHeight = 0.0;
+            }
+            item->rect.moveTopLeft(QPointF(x, y));
+            x += item->rect.width() + gap;
+            rowHeight = std::max(rowHeight, item->rect.height());
+        }
+    }
+
+    auto autoAnchorsFor = [](const ShapeItem *from, const ShapeItem *to, int *fromAnchor, int *toAnchor) {
+        const QPointF delta = to->rect.center() - from->rect.center();
+        if (std::abs(delta.x()) > std::abs(delta.y()) * 1.05) {
+            *fromAnchor = delta.x() >= 0 ? 1 : 3;
+            *toAnchor = delta.x() >= 0 ? 3 : 1;
+        } else if (delta.y() >= 0) {
+            *fromAnchor = 2;
+            *toAnchor = 0;
+        } else {
+            *fromAnchor = 0;
+            *toAnchor = 2;
+        }
+    };
+
+    auto mutateConnectorFromJson = [&](SetConnectorStyleCommand::Look &look, const QJsonObject &obj) {
+        if (obj.contains(QStringLiteral("route")))
+            look.route = aiactions::routeFromName(obj.value(QStringLiteral("route")).toString(), look.route);
+        if (obj.contains(QStringLiteral("lineWidth")))
+            look.style.lineWidth = std::clamp(obj.value(QStringLiteral("lineWidth")).toDouble(look.style.lineWidth),
+                                              0.2, 20.0);
+        if (obj.contains(QStringLiteral("lineStyle")))
+            look.style.lineStyle = aiactions::lineStyleFromName(
+                obj.value(QStringLiteral("lineStyle")).toString(), look.style.lineStyle);
+        if (obj.contains(QStringLiteral("stroke")))
+            look.style.stroke = colorFromJson(obj.value(QStringLiteral("stroke")), look.style.stroke);
+        if (obj.contains(QStringLiteral("color")))
+            look.style.stroke = colorFromJson(obj.value(QStringLiteral("color")), look.style.stroke);
+        if (obj.contains(QStringLiteral("startArrow")))
+            look.startArrow = aiactions::arrowFromName(obj.value(QStringLiteral("startArrow")).toString(),
+                                                       look.startArrow);
+        if (obj.contains(QStringLiteral("endArrow")))
+            look.endArrow = aiactions::arrowFromName(obj.value(QStringLiteral("endArrow")).toString(),
+                                                     look.endArrow);
+        if (obj.contains(QStringLiteral("label")) || obj.contains(QStringLiteral("text")))
+            look.label = obj.contains(QStringLiteral("label"))
+                             ? obj.value(QStringLiteral("label")).toString()
+                             : obj.value(QStringLiteral("text")).toString();
+        if (obj.contains(QStringLiteral("labelBg")))
+            look.labelBg = colorFromJson(obj.value(QStringLiteral("labelBg")), look.labelBg);
+        if (obj.contains(QStringLiteral("bendOffset")))
+            look.bendOffset = obj.value(QStringLiteral("bendOffset")).toDouble(look.bendOffset);
+    };
+
+    // 第二遍：按指令顺序处理更新/删除/连线/清空
+    for (const aiactions::Action &action : plan.actions) {
+        const QJsonObject &obj = action.data;
+        switch (action.op) {
+        case aiactions::Op::AddShape:
+            break;
+        case aiactions::Op::UpdateShape: {
+            ShapeItem *item = localShapes.value(action.id, nullptr);
+            if (!item)
+                break;
+            if (newShapes.contains(item)) {
+                ShapeStyle style = item->style;
+                mutateShapeStyleFromJson(style, obj);
+                item->style = style;
+                if (obj.contains(QStringLiteral("label")) || obj.contains(QStringLiteral("text"))) {
+                    const QString label = obj.contains(QStringLiteral("label"))
+                                              ? obj.value(QStringLiteral("label")).toString()
+                                              : obj.value(QStringLiteral("text")).toString();
+                    item->setText(label);
+                }
+                QRectF rect = item->rect;
+                applyRectFields(obj, rect);
+                item->rect = rect;
+                if (obj.contains(QStringLiteral("rotation")))
+                    item->rotation = obj.value(QStringLiteral("rotation")).toDouble(item->rotation);
+            } else {
+                ShapeStyle beforeStyle = item->style;
+                ShapeStyle afterStyle = beforeStyle;
+                mutateShapeStyleFromJson(afterStyle, obj);
+                const bool styleKeys = obj.contains(QStringLiteral("fill"))
+                                       || obj.contains(QStringLiteral("filled"))
+                                       || obj.contains(QStringLiteral("stroke"))
+                                       || obj.contains(QStringLiteral("lineWidth"))
+                                       || obj.contains(QStringLiteral("lineStyle"))
+                                       || obj.contains(QStringLiteral("radius"))
+                                       || obj.contains(QStringLiteral("shadow"))
+                                       || obj.contains(QStringLiteral("textColor"))
+                                       || obj.contains(QStringLiteral("fontColor"))
+                                       || obj.contains(QStringLiteral("fontSize"))
+                                       || obj.contains(QStringLiteral("bold"))
+                                       || obj.contains(QStringLiteral("italic"))
+                                       || obj.contains(QStringLiteral("textAlign"));
+                if (styleKeys)
+                    applyCommandNow(new SetShapeStyleCommand({item}, {beforeStyle}, {afterStyle}));
+                if (obj.contains(QStringLiteral("label")) || obj.contains(QStringLiteral("text"))) {
+                    const QString label = obj.contains(QStringLiteral("label"))
+                                              ? obj.value(QStringLiteral("label")).toString()
+                                              : obj.value(QStringLiteral("text")).toString();
+                    if (label != item->text)
+                        applyCommandNow(new SetTextCommand(item, item->text, label));
+                }
+                const bool geometryKeys = obj.contains(QStringLiteral("x"))
+                                          || obj.contains(QStringLiteral("y"))
+                                          || obj.contains(QStringLiteral("width"))
+                                          || obj.contains(QStringLiteral("height"))
+                                          || obj.contains(QStringLiteral("rotation"));
+                if (geometryKeys) {
+                    const ItemGeometry before = captureGeometry(item);
+                    QRectF rect = item->rect;
+                    applyRectFields(obj, rect);
+                    item->rect = rect;
+                    if (obj.contains(QStringLiteral("rotation")))
+                        item->rotation = obj.value(QStringLiteral("rotation")).toDouble(item->rotation);
+                    const ItemGeometry after = captureGeometry(item);
+                    if (!sameGeometry(before, after)) {
+                        auto *cmd = new TransformCommand(&page(), {item}, {before}, {after}, false);
+                        // 上面已直接修改，TransformCommand::redo 会再应用一次相同结果
+                        applyCommandNow(cmd);
+                    }
+                }
+            }
+            touchedShapes.insert(item);
+            break;
+        }
+        case aiactions::Op::AddConnector: {
+            const QString fromId = obj.value(QStringLiteral("from")).toVariant().toString().trimmed();
+            const QString toId = obj.value(QStringLiteral("to")).toVariant().toString().trimmed();
+            ShapeItem *from = localShapes.value(fromId, nullptr);
+            ShapeItem *to = localShapes.value(toId, nullptr);
+            if (!from || !to || from == to)
+                break;
+            auto *connector = new Connector();
+            connector->id = Connector::makeId();
+            connector->from.itemId = from->id;
+            connector->to.itemId = to->id;
+            int fromAnchor = -1;
+            int toAnchor = -1;
+            autoAnchorsFor(from, to, &fromAnchor, &toAnchor);
+            connector->from.anchor = aiactions::anchorFromName(
+                obj.value(QStringLiteral("fromAnchor")).toVariant().toString(), fromAnchor);
+            connector->to.anchor = aiactions::anchorFromName(
+                obj.value(QStringLiteral("toAnchor")).toVariant().toString(), toAnchor);
+            connector->style.stroke = QColor(0x4E, 0x59, 0x69);
+            connector->style.lineWidth = 1.5;
+            connector->style.lineStyle = Qt::SolidLine;
+            connector->style.textColor = QColor(0x1F, 0x23, 0x29);
+            connector->startArrow = int(ArrowStyle::None);
+            connector->endArrow = int(ArrowStyle::Solid);
+            connector->route = int(RouteStyle::Orthogonal);
+            connector->label = obj.value(QStringLiteral("label")).toString();
+            SetConnectorStyleCommand::Look look = SetConnectorStyleCommand::capture(connector);
+            mutateConnectorFromJson(look, obj);
+            connector->style = look.style;
+            connector->startArrow = look.startArrow;
+            connector->endArrow = look.endArrow;
+            connector->route = look.route;
+            connector->bendOffset = look.bendOffset;
+            connector->label = look.label;
+            connector->labelBg = look.labelBg;
+            QString localId = action.id;
+            if (localId.isEmpty())
+                localId = QStringLiteral("ai_conn_%1").arg(++localCounter);
+            localConnectors.insert(localId, connector);
+            newConnectors.append(connector);
+            break;
+        }
+        case aiactions::Op::UpdateConnector: {
+            Connector *connector = localConnectors.value(action.id, nullptr);
+            if (!connector)
+                break;
+            if (newConnectors.contains(connector)) {
+                SetConnectorStyleCommand::Look look = SetConnectorStyleCommand::capture(connector);
+                mutateConnectorFromJson(look, obj);
+                connector->style = look.style;
+                connector->startArrow = look.startArrow;
+                connector->endArrow = look.endArrow;
+                connector->route = look.route;
+                connector->bendOffset = look.bendOffset;
+                connector->label = look.label;
+                connector->labelBg = look.labelBg;
+            } else {
+                const auto before = SetConnectorStyleCommand::capture(connector);
+                auto after = before;
+                mutateConnectorFromJson(after, obj);
+                applyCommandNow(new SetConnectorStyleCommand(connector, before, after));
+            }
+            touchedConnector = connector;
+            break;
+        }
+        case aiactions::Op::Delete: {
+            ShapeItem *shape = localShapes.value(action.id, nullptr);
+            Connector *connector = localConnectors.value(action.id, nullptr);
+            if (shape) {
+                if (newShapes.contains(shape)) {
+                    newShapes.removeAll(shape);
+                    for (auto it = localShapes.begin(); it != localShapes.end();) {
+                        if (it.value() == shape)
+                            it = localShapes.erase(it);
+                        else
+                            ++it;
+                    }
+                    delete shape;
+                    break;
+                }
+                QVector<ShapeItem *> delShapes{shape};
+                QVector<Connector *> delConnectors;
+                for (Connector *c : page().connectors) {
+                    if (c->from.itemId == shape->id || c->to.itemId == shape->id)
+                        delConnectors.append(c);
+                }
+                applyCommandNow(new RemoveItemsCommand(&page(), delShapes, delConnectors));
+                localShapes.remove(shape->id);
+                for (auto it = localShapes.begin(); it != localShapes.end();) {
+                    if (it.value() == shape)
+                        it = localShapes.erase(it);
+                    else
+                        ++it;
+                }
+                for (Connector *c : delConnectors)
+                    localConnectors.remove(c->id);
+            } else if (connector) {
+                if (newConnectors.contains(connector)) {
+                    newConnectors.removeAll(connector);
+                    for (auto it = localConnectors.begin(); it != localConnectors.end();) {
+                        if (it.value() == connector)
+                            it = localConnectors.erase(it);
+                        else
+                            ++it;
+                    }
+                    delete connector;
+                    break;
+                }
+                applyCommandNow(new RemoveItemsCommand(&page(), {}, {connector}));
+                localConnectors.remove(connector->id);
+                for (auto it = localConnectors.begin(); it != localConnectors.end();) {
+                    if (it.value() == connector)
+                        it = localConnectors.erase(it);
+                    else
+                        ++it;
+                }
+            }
+            break;
+        }
+        case aiactions::Op::Clear: {
+            if (!page().items.isEmpty() || !page().connectors.isEmpty()) {
+                applyCommandNow(new RemoveItemsCommand(&page(), page().items, page().connectors));
+                hasClearAction = true;
+                localShapes.clear();
+                localConnectors.clear();
+                for (ShapeItem *s : newShapes)
+                    localShapes.insert(s->id, s);
+                for (const aiactions::Action &a : plan.actions) {
+                    Q_UNUSED(a)
+                }
+            }
+            break;
+        }
+        }
+    }
+
+    if (!newShapes.isEmpty() || !newConnectors.isEmpty()) {
+        auto *addCommand = new AddItemsCommand(&page(), newShapes, newConnectors);
+        applyCommandNow(addCommand);
+    }
+
+    // 页面尺寸：空白页按新增内容自适应（避免默认竖版大页把图形缩得很小并居中）；
+    // 已有内容的页面仅在放不下时扩展。
+    if (!newShapes.isEmpty()) {
+        QRectF bounds;
+        for (ShapeItem *item : newShapes) {
+            const QRectF b = item->boundingRect();
+            bounds = bounds.isNull() ? b : bounds.united(b);
+        }
+        if (!bounds.isNull()) {
+            if (pageWasEmpty && !hasClearAction) {
+                const double targetW = std::max(760.0, bounds.width() + 120.0);
+                const double targetH = std::max(620.0, bounds.height() + 120.0);
+                const double dx = (targetW - bounds.width()) / 2.0 - bounds.left();
+                const double dy = (targetH - bounds.height()) / 2.0 - bounds.top();
+                page().size = QSizeF(targetW, targetH);
+                for (ShapeItem *item : newShapes)
+                    item->rect.translate(dx, dy);
+                pageExpanded = true;
+            } else {
+                const QSizeF needed(std::max(page().size.width(), bounds.right() + 60.0),
+                                    std::max(page().size.height(), bounds.bottom() + 60.0));
+                if (needed.width() > page().size.width() + 0.5
+                    || needed.height() > page().size.height() + 0.5) {
+                    page().size = needed;
+                    pageExpanded = true;
+                }
+            }
+        }
+    }
+
+    if (commands.isEmpty()) {
+        // 链接清理：没有新增图形时删除已创建但未使用的连接线/图形
+        qDeleteAll(newShapes);
+        qDeleteAll(newConnectors);
+        if (error)
+            *error = QStringLiteral("未找到可执行的画布目标（请检查图形/连线 ID）");
+        return false;
+    }
+
+    m_stack.push(new CompositeCommand(commands, true,
+                                     plan.title.isEmpty() ? QStringLiteral("AI 画布操作")
+                                                          : plan.title));
+    // AI 画布操作不保留蓝色选中框/端点手柄，避免遮挡绘制动画与修改后的样式
+    m_selection.clear();
+    m_selectedConnector = nullptr;
+
+    if (pageExpanded) {
+        updateScrollBars();
+        emit pagesChanged();
+    }
+    notifyCounts();
+    setModified(true);
+    if (animate && (!newShapes.isEmpty() || !newConnectors.isEmpty()))
+        startAiReveal(newShapes, newConnectors);
+
+    int addedShapes = newShapes.size();
+    int addedConnectors = newConnectors.size();
+    if (addedShapes > 0 || addedConnectors > 0) {
+        emit notification(QStringLiteral("AI 已绘制到画布：%1 个图形，%2 条连线")
+                              .arg(addedShapes)
+                              .arg(addedConnectors));
+    } else {
+        emit notification(QStringLiteral("AI 已更新画布"));
+    }
+    return true;
+}
+
+aiactions::Destruction Canvas::assessAiDestruction(const aiactions::Plan &plan) const
+{
+    QSet<QString> shapeIds;
+    QSet<QString> connectorIds;
+    for (const ShapeItem *item : page().items) {
+        if (item)
+            shapeIds.insert(item->id);
+    }
+    for (const Connector *connector : page().connectors) {
+        if (connector)
+            connectorIds.insert(connector->id);
+    }
+    return aiactions::assessDestruction(plan, shapeIds, connectorIds);
+}
+
+QString Canvas::aiCanvasContextJson() const
+{
+    auto colorStr = [](const QColor &c) {
+        if (!c.isValid() || c.alpha() == 0)
+            return QStringLiteral("none");
+        return c.name(QColor::HexRgb);
+    };
+    QJsonObject root;
+    const Page &p = page();
+    QJsonObject pageObj;
+    pageObj.insert(QStringLiteral("width"), p.size.width());
+    pageObj.insert(QStringLiteral("height"), p.size.height());
+    pageObj.insert(QStringLiteral("background"), colorStr(p.background));
+    root.insert(QStringLiteral("page"), pageObj);
+
+    QJsonArray shapes;
+    for (const ShapeItem *item : p.items) {
+        if (!item || item->hidden)
+            continue;
+        QJsonObject obj;
+        obj.insert(QStringLiteral("id"), item->id);
+        obj.insert(QStringLiteral("shape"), shapes::typeName(item->kind));
+        obj.insert(QStringLiteral("label"), item->text);
+        obj.insert(QStringLiteral("x"), item->rect.x());
+        obj.insert(QStringLiteral("y"), item->rect.y());
+        obj.insert(QStringLiteral("width"), item->rect.width());
+        obj.insert(QStringLiteral("height"), item->rect.height());
+        if (std::abs(item->rotation) > 0.01)
+            obj.insert(QStringLiteral("rotation"), item->rotation);
+        obj.insert(QStringLiteral("fill"), item->style.filled ? colorStr(item->style.fill)
+                                                              : QStringLiteral("none"));
+        obj.insert(QStringLiteral("stroke"), colorStr(item->style.stroke));
+        obj.insert(QStringLiteral("lineWidth"), item->style.lineWidth);
+        obj.insert(QStringLiteral("radius"), item->style.radius);
+        obj.insert(QStringLiteral("textColor"), colorStr(item->style.textColor));
+        obj.insert(QStringLiteral("fontSize"), item->style.textSize);
+        shapes.append(obj);
+    }
+    root.insert(QStringLiteral("shapes"), shapes);
+
+    QJsonArray connectors;
+    for (const Connector *connector : p.connectors) {
+        if (!connector)
+            continue;
+        QJsonObject obj;
+        obj.insert(QStringLiteral("id"), connector->id);
+        obj.insert(QStringLiteral("from"), connector->from.itemId);
+        obj.insert(QStringLiteral("to"), connector->to.itemId);
+        obj.insert(QStringLiteral("fromAnchor"), connector->from.anchor);
+        obj.insert(QStringLiteral("toAnchor"), connector->to.anchor);
+        obj.insert(QStringLiteral("label"), connector->label);
+        obj.insert(QStringLiteral("route"), aiactions::routeName(connector->route));
+        obj.insert(QStringLiteral("lineStyle"), aiactions::lineStyleName(connector->style.lineStyle));
+        obj.insert(QStringLiteral("lineWidth"), connector->style.lineWidth);
+        obj.insert(QStringLiteral("stroke"), colorStr(connector->style.stroke));
+        obj.insert(QStringLiteral("startArrow"), aiactions::arrowName(connector->startArrow));
+        obj.insert(QStringLiteral("endArrow"), aiactions::arrowName(connector->endArrow));
+        connectors.append(obj);
+    }
+    root.insert(QStringLiteral("connectors"), connectors);
+    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+void Canvas::paintConnectorFlow(QPainter &painter, const Connector *connector, qreal phase,
+                                int index)
+{
+    if (!connector)
+        return;
+    const QPainterPath routePath = connector->path(page());
+    if (routePath.length() < 8.0)
+        return;
+    const qreal stagger = std::fmod(double(index) * 0.17, 1.0);
+    const qreal radius = std::max(3.2, connector->style.lineWidth * 1.9);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(Qt::NoPen);
+    for (int k = 0; k < 2; ++k) {
+        const qreal t = std::fmod(phase + stagger + qreal(k) * 0.5, 1.0);
+        const qreal fade = qBound(0.0, std::min(t / 0.10, (1.0 - t) / 0.10), 1.0);
+        if (fade <= 0.01)
+            continue;
+        const QPointF pt = routePath.pointAtPercent(0.03 + t * 0.94);
+        painter.setOpacity(fade);
+        painter.setBrush(QColor(0x22, 0xC5, 0x5E));
+        painter.drawEllipse(pt, radius, radius);
+    }
+    painter.restore();
+}
+
+void Canvas::paintAiConnectorProgress(QPainter &painter, Connector *connector, qreal progress)
+{
+    if (!connector)
+        return;
+    const QPainterPath fullPath = connector->path(page());
+    if (fullPath.elementCount() < 2) {
+        connector->paint(&painter, page());
+        return;
+    }
+    const qreal p = qBound(0.0, progress, 1.0);
+    QPainterPath partial;
+    partial.moveTo(fullPath.pointAtPercent(0.0));
+    const int samples = qMax(2, int(std::ceil(80.0 * p)));
+    for (int i = 1; i <= samples; ++i)
+        partial.lineTo(fullPath.pointAtPercent(p * qreal(i) / samples));
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPen glow(QColor(0x4A, 0x7A, 0xF0, 70), connector->style.lineWidth + 5.0);
+    glow.setCapStyle(Qt::RoundCap);
+    glow.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(glow);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(partial);
+
+    QPen pen(connector->style.stroke, connector->style.lineWidth);
+    pen.setStyle(connector->style.lineStyle);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.drawPath(partial);
+
+    if (p < 1.0) {
+        const QPointF tip = fullPath.pointAtPercent(p);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0x36, 0x68, 0xD8, 90));
+        painter.drawEllipse(tip, 8.0, 8.0);
+        painter.setBrush(QColor(0x36, 0x68, 0xD8));
+        painter.drawEllipse(tip, 3.5, 3.5);
+    }
+    painter.restore();
+}
+
+void Canvas::startAiReveal(const QVector<ShapeItem *> &shapes, const QVector<Connector *> &connectors)
+{
+    if (shapes.isEmpty() && connectors.isEmpty())
+        return;
+    m_aiShapeReveal.clear();
+    m_aiConnectorReveal.clear();
+    m_aiRevealClock.restart();
+    qint64 cursor = 0;
+    const qint64 shapeStagger = shapes.isEmpty() ? 0 : qBound<qint64>(qint64(28), qint64(1100) / shapes.size(), qint64(110));
+    for (int i = 0; i < shapes.size(); ++i) {
+        AiReveal reveal;
+        reveal.startMs = cursor;
+        reveal.duration = 420;
+        m_aiShapeReveal.insert(shapes.at(i), reveal);
+        cursor += shapeStagger;
+    }
+    cursor += 120;
+    const qint64 connectorStagger = connectors.isEmpty() ? 0 : qBound<qint64>(qint64(24), qint64(900) / connectors.size(), qint64(90));
+    for (int i = 0; i < connectors.size(); ++i) {
+        AiReveal reveal;
+        reveal.startMs = cursor;
+        reveal.duration = (connectors.at(i)->route == int(RouteStyle::Straight)) ? 360 : 520;
+        m_aiConnectorReveal.insert(connectors.at(i), reveal);
+        cursor += connectorStagger;
+    }
+    m_aiRevealEndMs = cursor + 260;
+    if (m_aiRevealTimer)
+        m_aiRevealTimer->start();
+    viewport()->update();
+}
+
+void Canvas::clearAiReveal()
+{
+    if (m_aiRevealTimer)
+        m_aiRevealTimer->stop();
+    m_aiShapeReveal.clear();
+    m_aiConnectorReveal.clear();
+    m_aiRevealClock.invalidate();
+    m_aiRevealEndMs = 0;
+    viewport()->update();
+}
+
 int Canvas::textCharCount() const
 {
     int count = 0;
@@ -1759,6 +2740,7 @@ void Canvas::undo()
 {
     if (!m_stack.canUndo())
         return;
+    clearAiReveal();
     clearHover();
     m_stack.undo();
     m_doc.setCurrentIndex(m_doc.currentIndex());
@@ -1774,6 +2756,7 @@ void Canvas::redo()
 {
     if (!m_stack.canRedo())
         return;
+    clearAiReveal();
     clearHover();
     m_stack.redo();
     m_doc.setCurrentIndex(m_doc.currentIndex());

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 
-project(FGS VERSION 1.4.0 LANGUAGES CXX)
+project(FGS VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ if(NOT CMAKE_PREFIX_PATH)
     endif()
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Gui PrintSupport)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Gui PrintSupport Network)
 find_package(Qt6 6.4 QUIET COMPONENTS Svg)
 
 qt_standard_project_setup()
@@ -40,6 +40,10 @@ set(FLOWGRAPH_SOURCES
     src/core/ShapeItem.cpp
     src/core/Page.h
     src/core/Page.cpp
+    src/core/Flowchart.h
+    src/core/Flowchart.cpp
+    src/core/AiActions.h
+    src/core/AiActions.cpp
     src/core/Document.h
     src/core/Document.cpp
     src/core/Connector.h
@@ -53,6 +57,8 @@ set(FLOWGRAPH_SOURCES
     src/io/DocumentIO.cpp
     src/io/ImageExporter.h
     src/io/ImageExporter.cpp
+    src/io/GifExporter.h
+    src/io/GifExporter.cpp
     src/io/PdfExporter.h
     src/io/PdfExporter.cpp
     src/io/SvgExporter.h
@@ -124,6 +130,7 @@ target_link_libraries(FGS PRIVATE
     Qt6::Widgets
     Qt6::Gui
     Qt6::PrintSupport
+    Qt6::Network
 )
 if(TARGET Qt6::Svg)
     target_link_libraries(FGS PRIVATE Qt6::Svg)

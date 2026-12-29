@@ -32,6 +32,42 @@ bool sameGeometry(const ItemGeometry &a, const ItemGeometry &b)
            && std::abs(a.rotation - b.rotation) < kEpsilon;
 }
 
+// ---------------------------------------------------------------- Composite
+
+CompositeCommand::CompositeCommand(const QVector<Command *> &commands, bool alreadyApplied,
+                                   const QString &text)
+    : m_commands(commands)
+    , m_skipFirstRedo(alreadyApplied)
+    , m_text(text)
+{
+}
+
+CompositeCommand::~CompositeCommand()
+{
+    qDeleteAll(m_commands);
+    m_commands.clear();
+}
+
+void CompositeCommand::redo()
+{
+    if (m_skipFirstRedo) {
+        m_skipFirstRedo = false;
+        return;
+    }
+    for (Command *command : m_commands) {
+        if (command)
+            command->redo();
+    }
+}
+
+void CompositeCommand::undo()
+{
+    for (int i = m_commands.size() - 1; i >= 0; --i) {
+        if (m_commands.at(i))
+            m_commands.at(i)->undo();
+    }
+}
+
 // ---------------------------------------------------------------- AddItems
 
 AddItemsCommand::AddItemsCommand(Page *page, const QVector<ShapeItem *> &shapes,

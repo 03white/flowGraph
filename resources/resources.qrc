@@ -34,6 +34,7 @@
         <file alias="icons/ui/user.svg">icons/ui/user.svg</file>
         <file alias="icons/ui/fit.svg">icons/ui/fit.svg</file>
         <file alias="icons/ui/grid.svg">icons/ui/grid.svg</file>
+        <file alias="icons/ui/anim.svg">icons/ui/anim.svg</file>
         <file alias="icons/ui/group.svg">icons/ui/group.svg</file>
         <file alias="icons/ui/home.svg">icons/ui/home.svg</file>
         <file alias="icons/ui/image.svg">icons/ui/image.svg</file>
@@ -59,6 +60,7 @@
         <file alias="icons/ui/underline.svg">icons/ui/underline.svg</file>
         <file alias="icons/ui/undo.svg">icons/ui/undo.svg</file>
         <file alias="icons/ui/ungroup.svg">icons/ui/ungroup.svg</file>
+        <file alias="icons/ui/settings.svg">icons/ui/settings.svg</file>
         <file alias="icons/ui/qq.svg">icons/ui/qq.svg</file>
         <file alias="icons/ui/wechat.svg">icons/ui/wechat.svg</file>
         <file alias="icons/ui/mail.svg">icons/ui/mail.svg</file>

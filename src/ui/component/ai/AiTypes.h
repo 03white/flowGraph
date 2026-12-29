@@ -23,4 +23,17 @@ struct Conversation
     QVector<Message> messages;
 };
 
+struct ChatTurn
+{
+    QString role; // "user" / "assistant"
+    QString content;
+};
+
+struct AiConfig
+{
+    QString baseUrl;
+    QString apiKey;
+    QString model;
+};
+
 } // namespace ai

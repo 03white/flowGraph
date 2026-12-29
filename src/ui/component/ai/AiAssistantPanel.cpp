@@ -1,6 +1,8 @@
 #include "ui/component/ai/AiAssistantPanel.h"
 
 #include "ui/component/ai/AiMarkdown.h"
+#include "core/AiActions.h"
+#include "core/Flowchart.h"
 #include "ui/component/ai/AiService.h"
 #include "ui/component/button/IconButton.h"
 #include "ui/component/icon/SvgIcon.h"
@@ -9,7 +11,11 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QDate>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -23,7 +29,9 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QShowEvent>
+#include <QStyle>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
@@ -104,6 +112,7 @@ QLabel#AiChatBadge {
     background: #F2F3F5; color: #86909C; border-radius: 6px; font-size: 11px;
     padding: 2px 8px;
 }
+QLabel#AiChatBadge[configured="true"] { background: #EAF7EF; color: #2BA471; }
 QScrollArea#AiChatScroll { background: #FFFFFF; border: none; }
 QWidget#AiMessagesContainer { background: #FFFFFF; }
 QLabel#AiWelcomeTitle { color: #1F2329; font-size: 18px; font-weight: 600; }
@@ -114,13 +123,24 @@ QPushButton#AiSuggestion {
 }
 QPushButton#AiSuggestion:hover { background: transparent; color: #3668D8; }
 QLabel#AiUserBubble {
-    background: #E4E7EB; color: #1F2329; border-radius: 12px; padding: 10px 14px;
+    background: #EEF0F3; color: #1F2329; border-radius: 12px; padding: 10px 14px;
     font-size: 13px;
 }
 QWidget#AiAssistantBubble {
     background: transparent; border: none; border-radius: 0px;
 }
 QLabel#AiMessageText { background: transparent; color: #1F2329; font-size: 13px; }
+QWidget#AiFlowchartCard {
+    background: #F7F9FF; border: 1px solid #D6E2FF; border-radius: 8px;
+}
+QLabel#AiFlowchartTitle { color: #1F2329; font-size: 13px; font-weight: 600; }
+QLabel#AiFlowchartMeta { color: #86909C; font-size: 11px; }
+QPushButton#AiFlowchartInsertButton {
+    background: #4A7AF0; color: #FFFFFF; border: none; border-radius: 6px;
+    font-size: 12px; font-weight: 600; padding: 6px 12px;
+}
+QPushButton#AiFlowchartInsertButton:hover { background: #3E6CE0; }
+QPushButton#AiFlowchartInsertButton:pressed { background: #3668D8; }
 QPushButton#AiMsgAction {
     background: transparent; border: none; color: #86909C; font-size: 11px; padding: 0;
 }
@@ -160,32 +180,47 @@ void clearLayoutItems(QLayout *layout)
 
 } // namespace
 
-AiAssistantPanel::AiAssistantPanel(QWidget *parent)
+AiAssistantPanel::AiAssistantPanel(QWidget *parent, bool drawerMode)
     : QWidget(parent)
+    , m_drawerMode(drawerMode)
 {
     setObjectName(QStringLiteral("AiAssistantPanel"));
     setStyleSheet(QString::fromUtf8(kAiStyle));
-    m_store.load();
+    if (!m_drawerMode)
+        m_store.load();
     buildUi();
 
-    if (!m_store.conversations().isEmpty()) {
+    if (m_drawerMode) {
+        // 画布 AI 抽屉仅作用于当前画布：不显示历史侧栏与历史折叠入口，会话仅保存在内存中
+        m_sidebarExpanded = false;
+        if (m_sidebar)
+            m_sidebar->hide();
+        if (m_sidebarContent)
+            m_sidebarContent->hide();
+        if (m_sidebarToggleButton)
+            m_sidebarToggleButton->hide();
+    }
+
+    if (!m_drawerMode && !m_store.conversations().isEmpty()) {
         const ai::Conversation &latest = m_store.conversations().first();
         m_activeId = latest.id;
-        updateChatHeader();
-        rebuildMessagesView();
-    } else {
-        updateChatHeader();
-        rebuildMessagesView();
     }
+    updateChatHeader();
+    rebuildMessagesView();
     refreshHistoryList();
-    QTimer::singleShot(0, this, [this] { updateBottomSpacer(false); });
+    updateAiStatus();
+    updateContentMargins();
+    QTimer::singleShot(0, this, [this] {
+        updateContentMargins();
+        updateBottomSpacer(false);
+    });
 }
 
 AiAssistantPanel::~AiAssistantPanel()
 {
     if (m_service && m_service->isStreaming())
         m_service->cancel();
-    m_store.save();
+    saveHistory();
 }
 
 void AiAssistantPanel::setSidebarWidth(int width)
@@ -234,6 +269,7 @@ void AiAssistantPanel::updateBottomSpacer(bool animate)
 void AiAssistantPanel::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    updateContentMargins();
     updateBottomSpacer(false);
 }
 
@@ -325,7 +361,7 @@ void AiAssistantPanel::buildUi()
                                                    item->text(), &ok);
             if (ok && !name.trimmed().isEmpty()) {
                 m_store.renameConversation(id, name);
-                m_store.save();
+                saveHistory();
                 refreshHistoryList();
                 if (id == m_activeId)
                     updateChatHeader();
@@ -335,7 +371,7 @@ void AiAssistantPanel::buildUi()
                                  QStringLiteral("确定删除对话「%1」吗？删除后无法恢复。").arg(item->text())))
                 return;
             m_store.removeConversation(id);
-            m_store.save();
+            saveHistory();
             if (id == m_activeId)
                 startNewConversation();
             else
@@ -361,7 +397,7 @@ void AiAssistantPanel::buildUi()
                              QStringLiteral("确定清空全部历史对话吗？删除后无法恢复。")))
             return;
         m_store.clear();
-        m_store.save();
+        saveHistory();
         startNewConversation();
     });
     footerRow->addWidget(m_clearHistoryButton);
@@ -391,25 +427,50 @@ void AiAssistantPanel::buildUi()
     auto *header = new QWidget(chatArea);
     header->setObjectName(QStringLiteral("AiChatHeader"));
     auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(10, 8, 20, 8);
-    headerLayout->setSpacing(8);
+    headerLayout->setContentsMargins(m_drawerMode ? 8 : 10, 8, m_drawerMode ? 10 : 20, 8);
+    headerLayout->setSpacing(m_drawerMode ? 4 : 8);
     m_sidebarToggleButton = new IconButton(header);
     m_sidebarToggleButton->setObjectName(QStringLiteral("AiSidebarToggleButton"));
     m_sidebarToggleButton->setIconName(QStringLiteral("sidebar"), 16);
     m_sidebarToggleButton->setToolTip(QStringLiteral("收起历史对话"));
     m_sidebarToggleButton->setFixedSize(28, 28);
     connect(m_sidebarToggleButton, &IconButton::clicked, this, &AiAssistantPanel::toggleSidebar);
-    headerLayout->addWidget(m_sidebarToggleButton, 0, Qt::AlignVCenter);
+    if (!m_drawerMode)
+        headerLayout->addWidget(m_sidebarToggleButton, 0, Qt::AlignVCenter);
     m_chatTitle = new QLabel(QStringLiteral("新对话"), header);
     m_chatTitle->setObjectName(QStringLiteral("AiChatTitle"));
-    headerLayout->addWidget(m_chatTitle);
+    if (m_drawerMode) {
+        m_chatTitle->setMinimumWidth(0);
+        m_chatTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    }
+    headerLayout->addWidget(m_chatTitle, m_drawerMode ? 1 : 0);
     m_chatSubtitle = new QLabel(header);
     m_chatSubtitle->setObjectName(QStringLiteral("AiChatSubtitle"));
-    headerLayout->addWidget(m_chatSubtitle);
-    headerLayout->addStretch(1);
-    auto *badge = new QLabel(QStringLiteral("Mock 演示"), header);
-    badge->setObjectName(QStringLiteral("AiChatBadge"));
-    headerLayout->addWidget(badge);
+    if (m_drawerMode)
+        m_chatSubtitle->hide();
+    else
+        headerLayout->addWidget(m_chatSubtitle);
+    if (!m_drawerMode)
+        headerLayout->addStretch(1);
+    m_badge = new QLabel(QStringLiteral("未配置 AI"), header);
+    m_badge->setObjectName(QStringLiteral("AiChatBadge"));
+    headerLayout->addWidget(m_badge);
+    auto *settingsButton = new IconButton(header);
+    settingsButton->setObjectName(QStringLiteral("AiSettingsButton"));
+    settingsButton->setIconName(QStringLiteral("settings"), 16);
+    settingsButton->setToolTip(QStringLiteral("AI 服务设置"));
+    settingsButton->setFixedSize(28, 28);
+    connect(settingsButton, &IconButton::clicked, this, [this] { openSettingsDialog(); });
+    headerLayout->addWidget(settingsButton);
+    if (m_drawerMode) {
+        auto *closeButton = new IconButton(header);
+        closeButton->setObjectName(QStringLiteral("AiDrawerCloseButton"));
+        closeButton->setIconName(QStringLiteral("close"), 14);
+        closeButton->setToolTip(QStringLiteral("关闭 AI 对话框"));
+        closeButton->setFixedSize(28, 28);
+        connect(closeButton, &IconButton::clicked, this, &AiAssistantPanel::closeRequested);
+        headerLayout->addWidget(closeButton);
+    }
     chatLayout->addWidget(header);
     auto *headerLine = new QFrame(chatArea);
     headerLine->setFixedHeight(1);
@@ -430,7 +491,7 @@ void AiAssistantPanel::buildUi()
     m_messagesWidget = new QWidget(m_chatScroll);
     m_messagesWidget->setObjectName(QStringLiteral("AiMessagesContainer"));
     m_messagesLayout = new QVBoxLayout(m_messagesWidget);
-    m_messagesLayout->setContentsMargins(20, 16, 20, 16);
+    m_messagesLayout->setContentsMargins(m_drawerMode ? 14 : 32, 16, m_drawerMode ? 14 : 32, 16);
     m_messagesLayout->setSpacing(14);
     m_chatScroll->setWidget(m_messagesWidget);
     chatBodyLayout->addWidget(m_chatScroll, 1);
@@ -439,8 +500,9 @@ void AiAssistantPanel::buildUi()
     auto *inputArea = new QWidget(m_chatBody);
     inputArea->setObjectName(QStringLiteral("AiInputArea"));
     auto *inputAreaLayout = new QVBoxLayout(inputArea);
-    inputAreaLayout->setContentsMargins(16, 8, 16, 12);
+    inputAreaLayout->setContentsMargins(m_drawerMode ? 10 : 32, 8, m_drawerMode ? 10 : 32, m_drawerMode ? 12 : 16);
     inputAreaLayout->setSpacing(4);
+    m_inputAreaLayout = inputAreaLayout;
 
     auto *inputCard = new QWidget(inputArea);
     inputCard->setObjectName(QStringLiteral("AiInputCard"));
@@ -450,9 +512,11 @@ void AiAssistantPanel::buildUi()
 
     auto *inputEdit = new AiInputEdit(inputCard);
     inputEdit->setObjectName(QStringLiteral("AiInputEdit"));
-    inputEdit->setPlaceholderText(QStringLiteral("给 FGS AI 助手发送消息…（Enter 发送，Shift+Enter 换行）"));
+    inputEdit->setPlaceholderText(m_drawerMode
+                                      ? QStringLiteral("对当前画布说：画一个圆、把连线改成虚线曲线…")
+                                      : QStringLiteral("给 FGS AI 助手发送消息…（Enter 发送，Shift+Enter 换行）"));
     inputEdit->setFrameShape(QFrame::NoFrame);
-    inputEdit->setFixedHeight(48);
+    inputEdit->setFixedHeight(m_drawerMode ? 56 : 94);
     inputEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     inputEdit->onSubmit = [this] { sendMessage(); };
     m_input = inputEdit;
@@ -469,7 +533,7 @@ void AiAssistantPanel::buildUi()
     m_attachButton->setFixedSize(28, 28);
     connect(m_attachButton, &IconButton::clicked, this, [this] {
         Dialog::info(this, QStringLiteral("上传文件"),
-                     QStringLiteral("文件上传功能将在接入真实 AI 服务后开放。"));
+                     QStringLiteral("当前版本暂不支持文件上传，请直接用文字描述你想要的流程。"));
     });
     inputFooter->addWidget(m_attachButton, 0, Qt::AlignVCenter);
     inputFooter->addStretch(1);
@@ -481,7 +545,7 @@ void AiAssistantPanel::buildUi()
     m_voiceButton->setFixedSize(28, 28);
     connect(m_voiceButton, &IconButton::clicked, this, [this] {
         Dialog::info(this, QStringLiteral("语音输入"),
-                     QStringLiteral("语音输入功能将在接入真实 AI 服务后开放。"));
+                     QStringLiteral("语音输入功能暂未开放，请直接输入文字描述。"));
     });
     inputFooter->addWidget(m_voiceButton, 0, Qt::AlignVCenter);
 
@@ -502,10 +566,10 @@ void AiAssistantPanel::buildUi()
     inputCardLayout->addLayout(inputFooter);
     inputAreaLayout->addWidget(inputCard);
 
-    auto *tip = new QLabel(QStringLiteral("当前为本地 Mock 回复 · 历史记录保存在本地；接入真实 AI 服务后可生成可编辑流程图。"),
-                           inputArea);
-    tip->setObjectName(QStringLiteral("AiInputHint"));
-    inputAreaLayout->addWidget(tip);
+    m_inputHint = new QLabel(inputArea);
+    m_inputHint->setObjectName(QStringLiteral("AiInputHint"));
+    m_inputHint->setWordWrap(true);
+    inputAreaLayout->addWidget(m_inputHint);
 
     m_inputArea = inputArea;
     chatBodyLayout->addWidget(m_inputArea);
@@ -522,7 +586,8 @@ void AiAssistantPanel::buildUi()
     m_bottomSpacerAnim->setDuration(220);
     m_bottomSpacerAnim->setEasingCurve(QEasingCurve::OutCubic);
 
-    m_service = new MockAiService(this);
+    m_service = new OpenAiCompatibleService(this);
+    m_service->setConfig(ai::loadConfig());
     connect(m_service, &IAiService::started, this, &AiAssistantPanel::onServiceStarted);
     connect(m_service, &IAiService::chunk, this, &AiAssistantPanel::onServiceChunk);
     connect(m_service, &IAiService::finished, this, &AiAssistantPanel::onServiceFinished);
@@ -548,9 +613,11 @@ void AiAssistantPanel::updateChatHeader()
     const ai::Conversation *conv = m_activeId.isEmpty() ? nullptr : m_store.find(m_activeId);
     if (conv) {
         m_chatTitle->setText(conv->title);
+        m_chatTitle->setToolTip(conv->title);
         m_chatSubtitle->setText(QStringLiteral("· %1 条消息").arg(conv->messages.size()));
     } else {
         m_chatTitle->setText(QStringLiteral("新对话"));
+        m_chatTitle->setToolTip(QStringLiteral("新对话"));
         m_chatSubtitle->setText(QStringLiteral("· 随时开始新的对话"));
     }
 }
@@ -618,13 +685,17 @@ QWidget *AiAssistantPanel::createWelcomeWidget()
     icon->setAlignment(Qt::AlignCenter);
     layout->addWidget(icon);
 
-    auto *title = new QLabel(QStringLiteral("你好，我是 FGS AI 助手"), box);
+    auto *title = new QLabel(m_drawerMode ? QStringLiteral("当前画布 AI 助手")
+                                          : QStringLiteral("你好，我是 FGS AI 助手"),
+                             box);
     title->setObjectName(QStringLiteral("AiWelcomeTitle"));
     title->setAlignment(Qt::AlignCenter);
     layout->addWidget(title);
 
     auto *hint = new QLabel(
-        QStringLiteral("可以让我帮你梳理业务流程、整理审批/登录流程，或给出流程图布局建议。\n当前为本地 Mock 演示，回复会以 Markdown 格式呈现。"),
+        m_drawerMode
+            ? QStringLiteral("直接告诉我你想在画布上画什么或改什么，我会实时绘制到当前画布。\n例如：画一个圆、把连线改成虚线曲线、把矩形改成红色。")
+            : QStringLiteral("描述你想要的流程，我会生成可编辑的流程图，点击卡片上的按钮即可插入画布。\n也可以让我帮你梳理步骤、优化布局或解释流程。"),
         box);
     hint->setObjectName(QStringLiteral("AiWelcomeHint"));
     hint->setAlignment(Qt::AlignCenter);
@@ -637,17 +708,27 @@ QWidget *AiAssistantPanel::createWelcomeWidget()
         const char *text;
         const char *prompt;
     };
-    const Suggestion suggestions[] = {
-        {"帮我设计一个审批流程", "帮我设计一个审批流程，包含通过和驳回分支"},
-        {"梳理用户登录流程", "帮我梳理一个用户登录流程，包括异常分支"},
-        {"优化流程图布局", "给我一些优化流程图布局的建议"},
+    const Suggestion canvasSuggestions[] = {
+        {"画一个圆", "在画布上画一个圆"},
+        {"画矩形和菱形并连线", "在画布上画一个圆角矩形和一个菱形，并用一条虚线箭头把它们连起来"},
+        {"把连线改成曲线", "把画布上所有连接线改成曲线、2px 线宽"},
     };
-    for (const Suggestion &suggestion : suggestions) {
+    const Suggestion flowchartSuggestions[] = {
+        {"生成审批流程图", "请帮我生成一个请假审批流程图，包含提交、审批、通过归档和驳回修改分支"},
+        {"生成登录流程图", "请生成一个用户登录流程图，包括账号密码校验、登录成功和失败重试分支"},
+        {"生成订单流程图", "请生成一个电商订单处理流程图，包含下单、支付、发货、收货和取消分支"},
+    };
+    const Suggestion *suggestions = m_drawerMode ? canvasSuggestions : flowchartSuggestions;
+    const int suggestionCount = m_drawerMode
+                                    ? int(sizeof(canvasSuggestions) / sizeof(canvasSuggestions[0]))
+                                    : int(sizeof(flowchartSuggestions) / sizeof(flowchartSuggestions[0]));
+    for (int si = 0; si < suggestionCount; ++si) {
+        const Suggestion &suggestion = suggestions[si];
         auto *button = new QPushButton(QString::fromUtf8(suggestion.text), box);
         button->setObjectName(QStringLiteral("AiSuggestion"));
         button->setCursor(Qt::PointingHandCursor);
-        button->setMinimumWidth(280);
-        button->setMaximumWidth(360);
+        button->setMinimumWidth(m_drawerMode ? 210 : 280);
+        button->setMaximumWidth(m_drawerMode ? 260 : 360);
         button->setFixedHeight(32);
         const QString prompt = QString::fromUtf8(suggestion.prompt);
         connect(button, &QPushButton::clicked, this, [this, prompt] {
@@ -676,7 +757,7 @@ QWidget *AiAssistantPanel::createUserBubble(const QString &text)
     bubble->setWordWrap(true);
     bubble->setTextFormat(Qt::PlainText);
     bubble->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    bubble->setMaximumWidth(560);
+    bubble->setMaximumWidth(m_drawerMode ? 210 : 560);
     bubble->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     layout->addWidget(bubble, 0, Qt::AlignTop);
     return row;
@@ -701,16 +782,67 @@ QWidget *AiAssistantPanel::createAssistantBubble(const QString &markdown, QLabel
     bubbleLayout->setContentsMargins(0, 2, 0, 0);
     bubbleLayout->setSpacing(6);
 
+    flowchart::Spec spec;
+    aiactions::Plan canvasPlan;
+    const bool hasPlan = m_drawerMode && aiactions::parsePlan(markdown, &canvasPlan);
+    const bool hasFlowchart = flowchart::parseSpec(markdown, &spec);
+    QString displayMarkdown = markdown;
+    if (hasPlan)
+        displayMarkdown = aiactions::stripPlanBlock(markdown);
+    else if (hasFlowchart)
+        displayMarkdown = flowchart::stripSpecBlock(markdown);
+    if ((hasPlan || hasFlowchart) && displayMarkdown.trimmed().isEmpty()) {
+        displayMarkdown = m_drawerMode
+                              ? QStringLiteral("已在当前画布中完成绘制，可继续告诉我要调整什么。")
+                              : QStringLiteral("已为你生成可编辑的流程图，可点击下方按钮插入画布。");
+    }
+
     auto *textLabel = new QLabel(bubble);
     textLabel->setObjectName(QStringLiteral("AiMessageText"));
     textLabel->setWordWrap(true);
     textLabel->setTextFormat(Qt::RichText);
     textLabel->setOpenExternalLinks(true);
     textLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
-    textLabel->setMaximumWidth(760);
-    textLabel->setProperty("markdown", markdown);
-    textLabel->setText(ai::markdown::toHtml(markdown));
+    textLabel->setMaximumWidth(m_drawerMode ? 220 : 760);
+    textLabel->setProperty("markdown", displayMarkdown);
+    textLabel->setText(ai::markdown::toHtml(displayMarkdown));
     bubbleLayout->addWidget(textLabel);
+
+    if (hasFlowchart && !m_drawerMode) {
+        auto *card = new QWidget(bubble);
+        card->setObjectName(QStringLiteral("AiFlowchartCard"));
+        auto *cardLayout = new QHBoxLayout(card);
+        cardLayout->setContentsMargins(10, 8, 10, 8);
+        cardLayout->setSpacing(8);
+        auto *icon = new QLabel(card);
+        icon->setPixmap(svgicons::pixmap(QStringLiteral("template"), 20,
+                                         svgicons::activeColor()));
+        icon->setFixedSize(20, 20);
+        cardLayout->addWidget(icon, 0, Qt::AlignVCenter);
+        auto *textBox = new QVBoxLayout();
+        textBox->setContentsMargins(0, 0, 0, 0);
+        textBox->setSpacing(1);
+        auto *titleLabel = new QLabel(
+            spec.title.trimmed().isEmpty() ? QStringLiteral("AI 生成流程图") : spec.title.trimmed(),
+            card);
+        titleLabel->setObjectName(QStringLiteral("AiFlowchartTitle"));
+        textBox->addWidget(titleLabel);
+        auto *metaLabel = new QLabel(
+            QStringLiteral("%1 个节点 · %2 条连线 · 可插入画布编辑")
+                .arg(spec.nodes.size())
+                .arg(spec.edges.size()),
+            card);
+        metaLabel->setObjectName(QStringLiteral("AiFlowchartMeta"));
+        textBox->addWidget(metaLabel);
+        cardLayout->addLayout(textBox, 1);
+        auto *insertButton = new QPushButton(QStringLiteral("插入到画布"), card);
+        insertButton->setObjectName(QStringLiteral("AiFlowchartInsertButton"));
+        insertButton->setCursor(Qt::PointingHandCursor);
+        connect(insertButton, &QPushButton::clicked, this,
+                [this, markdown] { emit flowchartInsertRequested(markdown); });
+        cardLayout->addWidget(insertButton, 0, Qt::AlignVCenter);
+        bubbleLayout->addWidget(card);
+    }
 
     auto *actionRow = new QHBoxLayout();
     actionRow->setContentsMargins(0, 0, 0, 0);
@@ -811,8 +943,21 @@ void AiAssistantPanel::sendMessage()
         return;
     if (!m_service)
         return;
+    if (!m_service->isConfigured() && !openSettingsDialog())
+        return;
 
     ai::Conversation *conv = m_activeId.isEmpty() ? nullptr : m_store.find(m_activeId);
+    QVector<ai::ChatTurn> history;
+    if (conv) {
+        for (const ai::Message &message : conv->messages) {
+            if (message.content.trimmed().isEmpty())
+                continue;
+            history.append({message.role == ai::Message::Role::User
+                                ? QStringLiteral("user")
+                                : QStringLiteral("assistant"),
+                            message.content});
+        }
+    }
     if (!conv) {
         ai::Conversation &created = m_store.createConversation(makeConversationTitle(text));
         m_activeId = created.id;
@@ -837,7 +982,7 @@ void AiAssistantPanel::sendMessage()
     assistantMessage.timestamp = now;
     conv->messages.append(assistantMessage);
     m_streamingText.clear();
-    m_store.save();
+    saveHistory();
 
     m_input->clear();
     updateInputHeight();
@@ -853,7 +998,13 @@ void AiAssistantPanel::sendMessage()
 
     m_streaming = true;
     setStreamingUi(true);
-    m_service->sendMessage(text);
+    m_service->setCanvasMode(m_drawerMode);
+    if (m_drawerMode) {
+        m_service->setCanvasContext(m_canvasContextProvider ? m_canvasContextProvider() : QString());
+    } else {
+        m_service->setCanvasContext(QString());
+    }
+    m_service->sendMessage(text, history);
 }
 
 void AiAssistantPanel::stopStreaming()
@@ -899,10 +1050,27 @@ void AiAssistantPanel::onServiceFinished(const QString &fullText)
         conv->messages.last().timestamp = QDateTime::currentDateTime();
         conv->updatedAt = QDateTime::currentDateTime();
     }
-    m_store.save();
-    if (m_streamLabel) {
-        m_streamLabel->setProperty("markdown", fullText);
-        m_streamLabel->setText(ai::markdown::toHtml(fullText));
+    saveHistory();
+    if (m_drawerMode) {
+        aiactions::Plan plan;
+        flowchart::Spec fallbackSpec;
+        const bool hasPlan = aiactions::parsePlan(fullText, &plan);
+        const bool hasFlow = !hasPlan && flowchart::parseSpec(fullText, &fallbackSpec);
+        if (hasPlan || hasFlow) {
+            rebuildMessagesView();
+            emit aiDrawingRequested(fullText);
+        } else if (m_streamLabel) {
+            m_streamLabel->setProperty("markdown", fullText);
+            m_streamLabel->setText(ai::markdown::toHtml(fullText));
+        }
+    } else {
+        flowchart::Spec generated;
+        if (flowchart::parseSpec(fullText, &generated)) {
+            rebuildMessagesView();
+        } else if (m_streamLabel) {
+            m_streamLabel->setProperty("markdown", fullText);
+            m_streamLabel->setText(ai::markdown::toHtml(fullText));
+        }
     }
     setStreamingUi(false);
     updateChatHeader();
@@ -922,7 +1090,7 @@ void AiAssistantPanel::onServiceFailed(const QString &error)
         conv->messages.last().content = message;
         conv->updatedAt = QDateTime::currentDateTime();
     }
-    m_store.save();
+    saveHistory();
     if (m_streamLabel) {
         m_streamLabel->setProperty("markdown", message);
         m_streamLabel->setText(ai::markdown::toHtml(message));
@@ -956,13 +1124,262 @@ void AiAssistantPanel::updateInputHeight()
     if (!m_input)
         return;
     const int preferred = m_input->document()->size().height();
-    const int height = qBound(44, int(preferred) + 14, 130);
+    const int height = qBound(m_drawerMode ? 52 : 86, int(preferred) + 14, 190);
     if (m_input->height() != height)
         m_input->setFixedHeight(height);
     if (m_sendButton && !m_streaming)
         m_sendButton->setEnabled(!m_input->toPlainText().trimmed().isEmpty());
     if (isEmptyChat())
         updateBottomSpacer(false);
+}
+
+void AiAssistantPanel::reloadHistory()
+{
+    if (m_streaming)
+        return;
+    // 首页与右侧抽屉可能先后打开，重新加载磁盘配置，避免一边修改设置另一边仍用旧配置
+    if (m_service) {
+        m_service->setConfig(ai::loadConfig());
+        updateAiStatus();
+    }
+    if (m_drawerMode)
+        return; // 画布抽屉仅作用于当前画布，不读写全局历史
+    m_store.load();
+    m_store.sortByUpdatedDesc();
+    if (!m_activeId.isEmpty() && !m_store.find(m_activeId))
+        m_activeId.clear();
+    if (m_activeId.isEmpty() && !m_store.conversations().isEmpty())
+        m_activeId = m_store.conversations().first().id;
+    updateChatHeader();
+    rebuildMessagesView();
+    refreshHistoryList();
+    updateBottomSpacer(false);
+}
+
+void AiAssistantPanel::focusInput()
+{
+    if (m_input)
+        m_input->setFocus();
+}
+
+void AiAssistantPanel::setCanvasContextProvider(std::function<QString()> provider)
+{
+    m_canvasContextProvider = std::move(provider);
+}
+
+void AiAssistantPanel::resetCanvasSession()
+{
+    if (!m_drawerMode)
+        return;
+    if (m_streaming)
+        stopStreaming();
+    m_activeId.clear();
+    m_store.clear();
+    updateChatHeader();
+    rebuildMessagesView();
+    refreshHistoryList();
+    if (m_historyList)
+        m_historyList->clearSelection();
+    updateBottomSpacer(false);
+}
+
+void AiAssistantPanel::saveHistory()
+{
+    if (!m_drawerMode)
+        m_store.save();
+}
+
+void AiAssistantPanel::updateContentMargins()
+{
+    // 首页 AI 助手：聊天内容与输入框限制在居中 760px 的对话列内，两侧与区域边缘保留足够留白；
+    // 右侧抽屉模式保持窄边距以充分利用 320px 宽度。
+    if (m_drawerMode) {
+        if (m_messagesLayout)
+            m_messagesLayout->setContentsMargins(14, 16, 14, 16);
+        if (m_inputAreaLayout)
+            m_inputAreaLayout->setContentsMargins(10, 8, 10, 12);
+        return;
+    }
+    const int listWidth = (m_chatScroll && m_chatScroll->viewport())
+                              ? m_chatScroll->viewport()->width()
+                              : (m_chatBody ? m_chatBody->width() : width());
+    const int bodyWidth = m_inputArea ? m_inputArea->width() : width();
+    // 左右留白为原最小 32px 的 5 倍（160px）；足够宽时保持 760px 对话列居中
+    const int listSide = qMax(160, (listWidth - 760) / 2);
+    const int inputSide = qMax(160, (bodyWidth - 760) / 2);
+    if (m_messagesLayout)
+        m_messagesLayout->setContentsMargins(listSide, 16, listSide, 16);
+    if (m_inputAreaLayout)
+        m_inputAreaLayout->setContentsMargins(inputSide, 8, inputSide, 16);
+}
+
+void AiAssistantPanel::updateAiStatus()
+{
+    const bool ready = m_service && m_service->isConfigured();
+    if (m_badge) {
+        m_badge->setText(ready ? QStringLiteral("已连接") : QStringLiteral("未配置 AI"));
+        if (ready) {
+            const ai::AiConfig config = m_service->config();
+            m_badge->setToolTip(QStringLiteral("%1 · %2").arg(config.model, config.baseUrl));
+        } else {
+            m_badge->setToolTip(QStringLiteral("点击右侧设置按钮填写 AI 服务信息"));
+        }
+        m_badge->setProperty("configured", ready);
+        m_badge->style()->unpolish(m_badge);
+        m_badge->style()->polish(m_badge);
+    }
+    if (m_inputHint) {
+        if (ready) {
+            m_inputHint->setText(
+                QStringLiteral("已连接 %1 · 输入需求即可生成可编辑流程图，结果可一键插入画布")
+                    .arg(m_service->config().model));
+        } else {
+            m_inputHint->setText(
+                QStringLiteral("未配置 AI 服务 · 点击右上角设置按钮填写接口地址 / API Key / 模型"));
+        }
+    }
+}
+
+void AiAssistantPanel::sendPrompt(const QString &text)
+{
+    const QString prompt = text.trimmed();
+    if (prompt.isEmpty() || m_streaming || !m_input)
+        return;
+    if (!m_service || !m_service->isConfigured()) {
+        if (!openSettingsDialog())
+            return;
+    }
+    m_input->setPlainText(prompt);
+    m_input->moveCursor(QTextCursor::End);
+    sendMessage();
+}
+
+bool AiAssistantPanel::openSettingsDialog()
+{
+    if (!m_service)
+        return false;
+    struct Preset
+    {
+        const char *name;
+        const char *baseUrl;
+        const char *model;
+    };
+    const Preset presets[] = {
+        {"DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"},
+        {"讯飞星火", "https://spark-api-open.xf-yun.com/v1", "generalv3.5"},
+        {"通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"},
+        {"OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"},
+        {"Ollama 本地", "http://127.0.0.1:11434/v1", "qwen2.5:7b"},
+        {"自定义", "", ""},
+    };
+    const int presetCount = int(sizeof(presets) / sizeof(presets[0]));
+    const int customIndex = presetCount - 1;
+
+    const ai::AiConfig current = m_service->config();
+    Dialog dialog(this);
+    dialog.setTitle(QStringLiteral("AI 服务设置"));
+    dialog.setMessage(QStringLiteral(
+        "支持 OpenAI 兼容接口（DeepSeek / 讯飞星火 / 通义千问 / OpenAI / Ollama 等）。"
+        "API Key 仅保存在本机设置中；本地 Ollama 可留空。"));
+
+    auto *form = new QWidget(&dialog);
+    form->setMinimumWidth(420);
+    auto *formLayout = new QFormLayout(form);
+    formLayout->setContentsMargins(0, 0, 0, 0);
+    formLayout->setHorizontalSpacing(12);
+    formLayout->setVerticalSpacing(10);
+    formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    formLayout->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+    auto makeLabel = [form](const QString &text) {
+        auto *label = new QLabel(text, form);
+        label->setObjectName(QStringLiteral("DialogFieldLabel"));
+        return label;
+    };
+
+    auto *presetCombo = new QComboBox(form);
+    presetCombo->setObjectName(QStringLiteral("AiProviderPreset"));
+    presetCombo->setMinimumWidth(300);
+    for (const Preset &preset : presets)
+        presetCombo->addItem(QString::fromUtf8(preset.name));
+
+    auto *baseEdit = new QLineEdit(current.baseUrl, form);
+    baseEdit->setObjectName(QStringLiteral("AiBaseUrlEdit"));
+    baseEdit->setPlaceholderText(QStringLiteral("https://api.deepseek.com/v1"));
+    baseEdit->setMinimumWidth(300);
+    auto *keyEdit = new QLineEdit(current.apiKey, form);
+    keyEdit->setObjectName(QStringLiteral("AiApiKeyEdit"));
+    keyEdit->setEchoMode(QLineEdit::Password);
+    keyEdit->setPlaceholderText(QStringLiteral("sk-...（本地 Ollama 服务可留空）"));
+    auto *modelEdit = new QLineEdit(current.model, form);
+    modelEdit->setObjectName(QStringLiteral("AiModelEdit"));
+    modelEdit->setPlaceholderText(QStringLiteral("deepseek-chat"));
+    keyEdit->setMinimumWidth(300);
+    modelEdit->setMinimumWidth(300);
+    auto *showKey = new QCheckBox(QStringLiteral("显示 API Key"), form);
+    showKey->setCursor(Qt::PointingHandCursor);
+    connect(showKey, &QCheckBox::toggled, this, [keyEdit](bool on) {
+        keyEdit->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
+    });
+
+    formLayout->addRow(makeLabel(QStringLiteral("服务预设")), presetCombo);
+    formLayout->addRow(makeLabel(QStringLiteral("接口地址")), baseEdit);
+    formLayout->addRow(makeLabel(QStringLiteral("API Key")), keyEdit);
+    formLayout->addRow(QStringLiteral(""), showKey);
+    formLayout->addRow(makeLabel(QStringLiteral("模型")), modelEdit);
+
+    auto *errorLabel = new QLabel(form);
+    errorLabel->setStyleSheet(QStringLiteral("color: #F53F3F; font-size: 12px;"));
+    errorLabel->setWordWrap(true);
+    errorLabel->hide();
+
+    int initialPreset = customIndex;
+    for (int i = 0; i < customIndex; ++i) {
+        if (current.baseUrl == QLatin1String(presets[i].baseUrl)
+            && current.model == QLatin1String(presets[i].model)) {
+            initialPreset = i;
+            break;
+        }
+    }
+    {
+        const QSignalBlocker blocker(presetCombo);
+        presetCombo->setCurrentIndex(initialPreset);
+    }
+    connect(presetCombo, &QComboBox::currentIndexChanged, this, [&](int index) {
+        if (index < 0 || index >= customIndex)
+            return;
+        baseEdit->setText(QString::fromLatin1(presets[index].baseUrl));
+        modelEdit->setText(QString::fromLatin1(presets[index].model));
+        errorLabel->clear();
+        errorLabel->hide();
+    });
+
+    dialog.contentLayout()->addWidget(form);
+    dialog.contentLayout()->addWidget(errorLabel);
+    dialog.resize(500, dialog.sizeHint().height());
+
+    dialog.addButton(QStringLiteral("取消"), Dialog::ButtonRole::Secondary);
+    QPushButton *saveButton = dialog.addButton(QStringLiteral("保存"),
+                                               Dialog::ButtonRole::Primary, false);
+    connect(saveButton, &QPushButton::clicked, &dialog, [&] {
+        ai::AiConfig next;
+        next.baseUrl = baseEdit->text().trimmed();
+        next.apiKey = keyEdit->text().trimmed();
+        next.model = modelEdit->text().trimmed();
+        const QString issue = ai::configError(next);
+        if (!issue.isEmpty()) {
+            errorLabel->setText(issue);
+            errorLabel->show();
+            return;
+        }
+        ai::saveConfig(next);
+        m_service->setConfig(next);
+        updateAiStatus();
+        dialog.accept();
+    });
+
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    return accepted && m_service->isConfigured();
 }
 
 void AiAssistantPanel::scrollToBottom()

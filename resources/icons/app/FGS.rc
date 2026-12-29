@@ -16,11 +16,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "FGS"
             VALUE "FileDescription", "FGS Flowchart"
-            VALUE "FileVersion", "1.4.0"
+            VALUE "FileVersion", "1.5.0"
             VALUE "InternalName", "FGS"
             VALUE "OriginalFilename", "FGS.exe"
             VALUE "ProductName", "FGS Flowchart"
-            VALUE "ProductVersion", "1.4.0"
+            VALUE "ProductVersion", "1.5.0"
         END
     END
     BLOCK "VarFileInfo"

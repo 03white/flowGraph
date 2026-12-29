@@ -2,10 +2,13 @@
 
 #include "command/CommandStack.h"
 #include "command/Commands.h"
+#include "core/AiActions.h"
 #include "core/Document.h"
+#include "core/Flowchart.h"
 #include "core/Page.h"
 
 #include <QAbstractScrollArea>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QHash>
 #include <QJsonObject>
@@ -22,6 +25,7 @@ class QPaintEvent;
 class QPainter;
 class QResizeEvent;
 class QTextEdit;
+class QTimer;
 class QWheelEvent;
 
 // 绘图区：页面画布、网格、图元与连接线、选择与变换、就地文本编辑。
@@ -47,6 +51,10 @@ public:
 
     void setGridVisible(bool visible);
     bool isGridVisible() const { return page().gridVisible; }
+
+    // 流程图循环动画（仅影响画布绘制，不修改文档数据、不进入撤销栈、不影响导出）
+    void setFlowAnimationEnabled(bool enabled);
+    bool isFlowAnimationEnabled() const { return m_flowAnimEnabled; }
 
     void setSnapToGrid(bool on);
     bool snapToGrid() const { return page().snapToGrid; }
@@ -86,6 +94,16 @@ public:
     ShapeItem *addShape(shapes::Kind kind, const QRectF &rect, bool select = true);
     Connector *addConnectorBetween(ShapeItem *from, int fromAnchor,
                                    ShapeItem *to, int toAnchor, bool select = true);
+    // 将 AI 解析出的流程图规范自动排版并作为一个可撤销命令插入当前页
+    bool insertFlowchart(const flowchart::Spec &spec, QString *error = nullptr,
+                         bool animate = true);
+    // 画布 AI 助手：序列化当前画布内容供模型理解上下文
+    QString aiCanvasContextJson() const;
+    // 执行模型返回的画布操作计划（自由绘制/修改图形与连线），合并为一次撤销并播放绘制动画
+    bool applyAiActions(const aiactions::Plan &plan, QString *error = nullptr,
+                        bool animate = true);
+    // 评估计划对当前画布的破坏性（清空/删除已有图元），供执行前二次确认
+    aiactions::Destruction assessAiDestruction(const aiactions::Plan &plan) const;
     void selectItem(ShapeItem *item);
     void selectFirstConnector();
     void refreshCounts();
@@ -239,6 +257,10 @@ private:
     void paintRubberBand(QPainter &painter);
     void paintDrawPreview(QPainter &painter);
     void paintConnectorDraft(QPainter &painter);
+    void paintAiConnectorProgress(QPainter &painter, Connector *connector, qreal progress);
+    void paintConnectorFlow(QPainter &painter, const Connector *connector, qreal phase, int index);
+    void startAiReveal(const QVector<ShapeItem *> &shapes, const QVector<Connector *> &connectors);
+    void clearAiReveal();
     void paintHoverAnchors(QPainter &painter);
     void paintGuides(QPainter &painter);
 
@@ -362,6 +384,21 @@ private:
     QString m_filePath;
     bool m_modified = false;
     bool m_suppressModified = false;
+
+    struct AiReveal
+    {
+        qint64 startMs = 0;
+        qint64 duration = 420;
+    };
+    QTimer *m_aiRevealTimer = nullptr;
+    QElapsedTimer m_aiRevealClock;
+    QHash<ShapeItem *, AiReveal> m_aiShapeReveal;
+    QHash<Connector *, AiReveal> m_aiConnectorReveal;
+    qint64 m_aiRevealEndMs = 0;
+
+    bool m_flowAnimEnabled = false;
+    QTimer *m_flowAnimTimer = nullptr;
+    QElapsedTimer m_flowAnimClock;
 
     // 文本默认样式
     QFont m_textFont;

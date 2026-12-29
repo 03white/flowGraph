@@ -18,6 +18,9 @@ public:
     explicit HomePage(QWidget *parent = nullptr);
 
     void refresh();
+    // 供顶部 AI 页签 / 外部入口直接切到 AI 助手并发送需求
+    void showAiAssistant();
+    void sendAiPrompt(const QString &prompt);
 
 signals:
     void newBlankRequested(const QString &preset);
@@ -25,6 +28,7 @@ signals:
     void recentRequested(const QString &path);
     void templateRequested(int index);
     void customTemplateRequested(const QString &path);
+    void aiFlowchartInsertRequested(const QString &sourceText);
 
 protected:
     void showEvent(QShowEvent *event) override;

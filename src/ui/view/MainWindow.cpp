@@ -4,6 +4,7 @@
 #endif
 
 #include "HomePage.h"
+#include "ui/component/ai/AiAssistantPanel.h"
 #include "LoginPage.h"
 #include "ui/component/container/CanvasBoard.h"
 #include "ui/component/container/Card.h"
@@ -23,9 +24,12 @@
 #include "ui/component/editor/PropertyPanel.h"
 #include "core/Document.h"
 #include "core/Page.h"
+#include "core/Flowchart.h"
+#include "core/AiActions.h"
 #include "core/ShapeItem.h"
 #include "io/DocumentIO.h"
 #include "io/ImageExporter.h"
+#include "io/GifExporter.h"
 #include "io/PdfExporter.h"
 #include "io/SvgExporter.h"
 
@@ -88,6 +92,7 @@
 namespace {
 
 constexpr int kPropertyCardWidth = 240;
+constexpr int kAiCardWidth = 320;
 
 const char *kStyleSheet = R"(
 QWidget#Root { background: #EEEEEE; }
@@ -441,10 +446,19 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
     m_propertyDrawer->hide();
     m_propertyDrawer->installEventFilter(this);
 
-    grid->addWidget(ribbonHolder, 0, 0, 1, 3);
+    m_aiDrawer = new QWidget(content);
+    m_aiDrawer->setObjectName(QStringLiteral("AiDrawer"));
+    m_aiDrawer->setFixedWidth(0);
+    m_aiDrawer->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    m_aiDrawer->hide();
+    m_aiDrawer->installEventFilter(this);
+
+    grid->addWidget(ribbonHolder, 0, 0, 1, 4);
     grid->addWidget(sidebar, 1, 0);
     grid->addWidget(canvasColumn, 1, 1);
     grid->addWidget(m_propertyDrawer, 1, 2);
+    // AI 抽屉与属性面板一致：位于工具栏下方（画布行），不遮挡工具栏
+    grid->addWidget(m_aiDrawer, 1, 3, 1, 1);
     grid->setColumnStretch(1, 1);
     grid->setRowStretch(1, 1);
     m_contentGrid = grid;
@@ -462,6 +476,7 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
 
     buildStatusBar();
     buildPropertyDock();
+    buildAiDock();
     applyStyle();
 
     updateWindowTitle();
@@ -1639,6 +1654,13 @@ QWidget *MainWindow::buildRibbonExport()
     connect(exportSvgButton, &IconButton::clicked, this, &MainWindow::exportSvg);
     panel->addWidget(exportSvgButton);
 
+    IconButton *exportGifButton = iconButton(QStringLiteral("anim"),
+                                             QStringLiteral("导出 GIF 动图（当前页面循环动画）"),
+                                             true, QStringLiteral("导出 GIF"));
+    exportGifButton->setObjectName(QStringLiteral("ExportGifButton"));
+    connect(exportGifButton, &IconButton::clicked, this, &MainWindow::exportGif);
+    panel->addWidget(exportGifButton);
+
     panel->addSeparator();
 
     IconButton *copyImageButton = iconButton(QStringLiteral("copy"),
@@ -1659,13 +1681,10 @@ QWidget *MainWindow::buildRibbonAi()
     panel->addStretch();
 
     IconButton *aiButton = iconButton(QStringLiteral("beautify"),
-                                      QStringLiteral("AI 生成流程图（即将上线）"),
+                                      QStringLiteral("AI 生成流程图"),
                                       true, QStringLiteral("AI 生成流程图"));
     aiButton->setObjectName(QStringLiteral("AiGenerateButton"));
-    connect(aiButton, &IconButton::clicked, this, [this] {
-        Dialog::info(this, QStringLiteral("AI 功能"),
-                     QStringLiteral("AI 生成流程图功能正在规划中，敬请期待。"));
-    });
+    connect(aiButton, &IconButton::clicked, this, &MainWindow::promptAiGenerateFlowchart);
     panel->addWidget(aiButton);
 
     panel->addStretch();
@@ -2085,8 +2104,8 @@ QWidget *MainWindow::buildRail(QWidget *parent)
     auto *card = new Card(parent);
     card->setFillColor(QColor(0xFF, 0xFF, 0xFF));
     card->setRadius(6);
-    // 宽度刚好包住一列按钮，高度刚好包住 3 个按钮，不再垂直拉伸
-    card->setFixedSize(36, 96);
+    // 宽度刚好包住一列按钮，高度刚好包住 4 个按钮（属性 / 网格 / 适应窗口 / 循环动画），不再垂直拉伸
+    card->setFixedSize(36, 126);
 
     auto *layout = new QVBoxLayout(card);
     layout->setContentsMargins(4, 4, 4, 4);
@@ -2108,9 +2127,22 @@ QWidget *MainWindow::buildRail(QWidget *parent)
             m_canvas->fitToWindow();
     });
 
+    m_railAnimButton = iconButton(QStringLiteral("anim"), QStringLiteral("流程图循环动画"));
+    m_railAnimButton->setObjectName(QStringLiteral("CanvasAnimButton"));
+    m_railAnimButton->setCheckable(true);
+    connect(m_railAnimButton, &IconButton::clicked, this, [this](bool checked) {
+        if (m_canvas)
+            m_canvas->setFlowAnimationEnabled(checked);
+        if (m_railAnimButton) {
+            m_railAnimButton->setToolTip(checked ? QStringLiteral("停止循环动画")
+                                                 : QStringLiteral("流程图循环动画"));
+        }
+    });
+
     layout->addWidget(m_propertyButton, 0, Qt::AlignHCenter);
     layout->addWidget(m_railGridButton, 0, Qt::AlignHCenter);
     layout->addWidget(fit, 0, Qt::AlignHCenter);
+    layout->addWidget(m_railAnimButton, 0, Qt::AlignHCenter);
     card->raise();
 
     return card;
@@ -2184,6 +2216,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         updateRibbonArrows();
     } else if (watched == m_propertyDrawer && event->type() == QEvent::Resize) {
         positionDrawerCard();
+    } else if (watched == m_aiDrawer && event->type() == QEvent::Resize) {
+        positionAiDrawerCard();
     }
     return FramelessWindow::eventFilter(watched, event);
 }
@@ -2252,8 +2286,130 @@ void MainWindow::positionDrawerCard()
     m_propertyPanelCard->show();
 }
 
+void MainWindow::buildAiDock()
+{
+    // AI 对话框作为右侧抽屉内容卡片，由 m_aiDrawer 裁剪动画滑出，交互方式与属性面板一致
+    auto *card = new Card(m_aiDrawer ? m_aiDrawer : this);
+    card->setFillColor(QColor(0xFF, 0xFF, 0xFF));
+    card->setRadius(6);
+    card->setFixedWidth(kAiCardWidth);
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(1, 1, 1, 1);
+    layout->setSpacing(0);
+
+    m_aiDrawerPanel = new AiAssistantPanel(card, true);
+    m_aiDrawerPanel->setObjectName(QStringLiteral("AiDrawerPanel"));
+    m_aiDrawerPanel->setCanvasContextProvider(
+        [this]() { return m_canvas ? m_canvas->aiCanvasContextJson() : QString(); });
+    connect(m_aiDrawerPanel, &AiAssistantPanel::closeRequested, this,
+            [this] { setAiDrawerOpen(false, true); });
+    connect(m_aiDrawerPanel, &AiAssistantPanel::flowchartInsertRequested, this,
+            &MainWindow::insertAiFlowchart);
+    connect(m_aiDrawerPanel, &AiAssistantPanel::aiDrawingRequested, this,
+            &MainWindow::applyAiDrawingToCurrentCanvas);
+    layout->addWidget(m_aiDrawerPanel, 1);
+    m_aiDrawerCard = card;
+
+    m_aiDrawerAnim = new QVariantAnimation(this);
+    m_aiDrawerAnim->setDuration(220);
+    m_aiDrawerAnim->setEasingCurve(QEasingCurve::OutCubic);
+    connect(m_aiDrawerAnim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                if (!m_aiDrawer)
+                    return;
+                m_aiDrawerWidth = value.toInt();
+                m_aiDrawer->setFixedWidth(m_aiDrawerWidth);
+                positionAiDrawerCard();
+                QTimer::singleShot(0, this, &MainWindow::updateRibbonArrows);
+            });
+    connect(m_aiDrawerAnim, &QVariantAnimation::finished, this, [this] {
+        if (m_aiDrawer && m_aiDrawerWidth <= 0)
+            m_aiDrawer->hide();
+        positionFloatingTools();
+        updateRibbonArrows();
+    });
+
+    if (m_aiDrawer) {
+        m_aiDrawer->show();
+        m_aiDrawer->raise();
+        positionAiDrawerCard();
+    }
+    setAiDrawerOpen(false, false);
+}
+
+void MainWindow::positionAiDrawerCard()
+{
+    if (!m_aiDrawerCard || !m_aiDrawer)
+        return;
+    const int drawerW = m_aiDrawer->width();
+    const int cardH = std::max(0, m_aiDrawer->height());
+    m_aiDrawerCard->setGeometry(drawerW - kAiCardWidth, 0, kAiCardWidth, cardH);
+    m_aiDrawerCard->show();
+}
+
+void MainWindow::setAiDrawerOpen(bool open, bool animate)
+{
+    if (!m_aiDrawer)
+        return;
+    if (open && m_propertyDrawer && !m_propertyDrawer->isHidden()) {
+        if (m_propertyButton) {
+            const QSignalBlocker blocker(m_propertyButton);
+            m_propertyButton->setChecked(false);
+        }
+        setPropertyDrawerOpen(false, false);
+    }
+    m_aiDrawerOpen = open;
+    const int target = open ? kAiCardWidth : 0;
+    if (m_aiDrawerAnim)
+        m_aiDrawerAnim->stop();
+    if (!animate) {
+        m_aiDrawerWidth = target;
+        if (open) {
+            m_aiDrawer->show();
+            m_aiDrawer->raise();
+            m_aiDrawer->setFixedWidth(target);
+            positionAiDrawerCard();
+            if (m_aiDrawerPanel) {
+                m_aiDrawerPanel->reloadHistory();
+                m_aiDrawerPanel->focusInput();
+            }
+        } else {
+            m_aiDrawer->setFixedWidth(0);
+            m_aiDrawer->hide();
+        }
+        positionFloatingTools();
+        updateRibbonArrows();
+        return;
+    }
+    if (!open && m_aiDrawer->isHidden()) {
+        m_aiDrawerWidth = 0;
+        return;
+    }
+    if (open) {
+        m_aiDrawer->show();
+        m_aiDrawer->raise();
+        if (m_aiDrawerPanel) {
+            m_aiDrawerPanel->reloadHistory();
+            m_aiDrawerPanel->focusInput();
+        }
+    }
+    if (!m_aiDrawerAnim) {
+        m_aiDrawerWidth = target;
+        m_aiDrawer->setFixedWidth(target);
+        positionAiDrawerCard();
+        if (!open)
+            m_aiDrawer->hide();
+        return;
+    }
+    m_aiDrawerAnim->setStartValue(m_aiDrawerWidth);
+    m_aiDrawerAnim->setEndValue(target);
+    m_aiDrawerAnim->start();
+}
+
 void MainWindow::setPropertyDrawerOpen(bool open, bool animate)
 {
+    if (open && m_aiDrawerOpen)
+        setAiDrawerOpen(false, false);
     if (!m_propertyDrawer)
         return;
     const int target = open ? kPropertyCardWidth : 0;
@@ -2698,7 +2854,17 @@ void MainWindow::activateTab(int index)
         m_docTabs->setCurrentIndex(index);
     }
     const bool isHome = entry.type == TabEntry::Type::Home;
+    Canvas *previousCanvas = m_canvas;
     m_canvas = isHome ? nullptr : entry.canvas;
+    // 循环动画仅作用于当前画布：切走时停止旧画布计时器，切回/新文档时按按钮状态同步
+    if (previousCanvas && previousCanvas != m_canvas)
+        previousCanvas->setFlowAnimationEnabled(false);
+    if (m_canvas)
+        m_canvas->setFlowAnimationEnabled(m_railAnimButton && m_railAnimButton->isChecked());
+    if (!isHome && m_aiDrawerPanel && m_aiDrawerCanvas != m_canvas) {
+        m_aiDrawerCanvas = m_canvas;
+        m_aiDrawerPanel->resetCanvasSession();
+    }
     if (m_canvasStack && entry.page)
         m_canvasStack->setCurrentWidget(entry.page);
     if (m_propertyPanel)
@@ -2707,6 +2873,8 @@ void MainWindow::activateTab(int index)
     if (isHome) {
         if (m_propertyDrawer && !m_propertyDrawer->isHidden())
             setPropertyDrawerOpen(false, false);
+        if (m_aiDrawerOpen || (m_aiDrawer && !m_aiDrawer->isHidden()))
+            setAiDrawerOpen(false, false);
         if (m_homePage)
             m_homePage->refresh();
     }
@@ -2778,6 +2946,8 @@ void MainWindow::showHomeTab()
         });
         connect(m_homePage, &HomePage::customTemplateRequested, this,
                 [this](const QString &path) { loadTemplateFileInNewTab(path); });
+        connect(m_homePage, &HomePage::aiFlowchartInsertRequested, this,
+                &MainWindow::insertAiFlowchart);
     }
     TabEntry entry;
     entry.type = TabEntry::Type::Home;
@@ -3054,6 +3224,117 @@ void MainWindow::applyNewBlankPreset(const QString &preset)
     canvas->resetPageSize(size);
     canvas->fitToWindow();
     updateTabLabel(canvas);
+}
+
+void MainWindow::promptAiGenerateFlowchart()
+{
+    // 文档视图下点击顶部 AI 页签按钮：从画布右侧弹出 AI 对话框抽屉
+    if (!m_canvas) {
+        newBlankDocument();
+        if (!m_canvas)
+            return;
+    }
+    setAiDrawerOpen(true, true);
+}
+
+void MainWindow::insertAiFlowchart(const QString &sourceText)
+{
+    flowchart::Spec spec;
+    QString error;
+    if (!flowchart::parseSpec(sourceText, &spec, &error)) {
+        Dialog::warning(this, QStringLiteral("无法插入流程图"),
+                        error.isEmpty() ? QStringLiteral("未找到可用的流程图数据") : error);
+        return;
+    }
+    // 若当前处于文档画布（从右侧 AI 抽屉插入）则直接插入当前页，否则（首页 AI 面板）新建文档标签
+    Canvas *canvas = m_canvas;
+    bool createdNewTab = false;
+    if (!canvas) {
+        canvas = createDocumentTab(true);
+        createdNewTab = true;
+    }
+    if (!canvas)
+        return;
+    if (!canvas->insertFlowchart(spec, &error)) {
+        if (createdNewTab) {
+            const int index = indexOfCanvas(canvas);
+            if (index >= 0) {
+                activateTab(index);
+                closeTabAt(index);
+            }
+        }
+        Dialog::warning(this, QStringLiteral("无法插入流程图"),
+                        error.isEmpty() ? QStringLiteral("插入流程图失败") : error);
+        return;
+    }
+    canvas->fitToWindow();
+    updateTabLabel(canvas);
+    updateWindowTitle();
+    showTodo(QStringLiteral("AI 流程图已生成：%1 个节点").arg(spec.nodes.size()));
+}
+
+void MainWindow::applyAiDrawingToCurrentCanvas(const QString &sourceText)
+{
+    if (!m_canvas) {
+        showTodo(QStringLiteral("当前没有打开的文档画布"));
+        return;
+    }
+    aiactions::Plan plan;
+    QString error;
+    if (aiactions::parsePlan(sourceText, &plan, &error)) {
+        // 破坏性操作（清空画布 / 删除已有图元）执行前二次确认，避免模型输出误删已有内容
+        const aiactions::Destruction risk = m_canvas->assessAiDestruction(plan);
+        if (risk.destructive()) {
+            QStringList parts;
+            if (risk.clearsCanvas)
+                parts << QStringLiteral("清空当前画布的全部内容");
+            if (risk.deletedShapes > 0)
+                parts << QStringLiteral("删除 %1 个已有图形（其关联连线一并删除）").arg(risk.deletedShapes);
+            if (risk.deletedConnectors > 0)
+                parts << QStringLiteral("删除 %1 条已有连线").arg(risk.deletedConnectors);
+            const QString message =
+                QStringLiteral("AI 请求执行以下破坏性操作：\n\n• %1\n\n是否继续执行？（执行后仍可用 Ctrl+Z 撤销）")
+                    .arg(parts.join(QStringLiteral("\n• ")));
+            if (!Dialog::confirm(this, QStringLiteral("确认 AI 画布操作"), message,
+                                 QStringLiteral("继续执行"), QStringLiteral("取消"))) {
+                showTodo(QStringLiteral("已取消 AI 画布操作"));
+                return;
+            }
+        }
+        bool structural = false;
+        for (const aiactions::Action &action : plan.actions) {
+            if (action.op == aiactions::Op::AddShape || action.op == aiactions::Op::AddConnector
+                || action.op == aiactions::Op::Clear) {
+                structural = true;
+                break;
+            }
+        }
+        if (!m_canvas->applyAiActions(plan, &error, true)) {
+            showTodo(QStringLiteral("AI 画布指令失败：%1")
+                         .arg(error.isEmpty() ? QStringLiteral("无法执行") : error.left(48)));
+            return;
+        }
+        if (structural) {
+            m_canvas->fitToWindow();
+            updateTabLabel(m_canvas);
+            updateWindowTitle();
+        }
+        showTodo(QStringLiteral("AI 已更新当前画布：%1 项操作").arg(plan.actions.size()));
+        return;
+    }
+    flowchart::Spec spec;
+    if (flowchart::parseSpec(sourceText, &spec, &error)) {
+        if (!m_canvas->insertFlowchart(spec, &error, true)) {
+            showTodo(QStringLiteral("AI 流程图失败：%1")
+                         .arg(error.isEmpty() ? QStringLiteral("无法插入") : error.left(48)));
+            return;
+        }
+        m_canvas->fitToWindow();
+        updateTabLabel(m_canvas);
+        updateWindowTitle();
+        showTodo(QStringLiteral("AI 流程图已生成：%1 个节点").arg(spec.nodes.size()));
+    }
+    // 模型只是回答问题、没有可执行 JSON 时不改动画布
 }
 
 bool MainWindow::loadTemplateFileInNewTab(const QString &path)
@@ -3809,6 +4090,55 @@ void MainWindow::exportSvg()
 
     QString error;
     if (!SvgExporter::exportSvg(m_canvas->page(), path, &error)) {
+        Dialog::error(this, QStringLiteral("导出失败"), error);
+        return;
+    }
+    showTodo(QStringLiteral("已导出 %1").arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::exportGif()
+{
+    if (!m_canvas)
+        return;
+
+    Dialog dialog(this);
+    dialog.setTitle(QStringLiteral("导出 GIF"));
+    dialog.setMinimumWidth(380);
+    auto *form = new QFormLayout;
+    form->setContentsMargins(0, 0, 0, 0);
+    form->setSpacing(10);
+
+    auto *scaleCombo = new QComboBox(&dialog);
+    scaleCombo->addItem(QStringLiteral("1x"), 1);
+    scaleCombo->addItem(QStringLiteral("2x"), 2);
+    scaleCombo->addItem(QStringLiteral("3x"), 3);
+    scaleCombo->setCurrentIndex(0);
+    form->addRow(QStringLiteral("倍率"), scaleCombo);
+
+    auto *hint = new QLabel(QStringLiteral("导出当前页面 1.8 秒循环动画（30 帧，绿色粒子沿连接线流动）"),
+                            &dialog);
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    dialog.contentLayout()->addLayout(form);
+    dialog.addButton(QStringLiteral("取消"), Dialog::ButtonRole::Secondary);
+    dialog.addButton(QStringLiteral("确定"), Dialog::ButtonRole::Primary);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    const int scale = scaleCombo->currentData().toInt();
+    QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("导出 GIF"), suggestedExportPath(QStringLiteral("gif")),
+        QStringLiteral("GIF 动图 (*.gif)"));
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(QStringLiteral(".gif"), Qt::CaseInsensitive))
+        path += QStringLiteral(".gif");
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QString error;
+    const bool ok = GifExporter::exportGif(m_canvas->page(), path, scale, 30, 60, &error);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
         Dialog::error(this, QStringLiteral("导出失败"), error);
         return;
     }

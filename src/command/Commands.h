@@ -20,6 +20,24 @@ ItemGeometry captureGeometry(const ShapeItem *item);
 void applyGeometry(ShapeItem *item, const ItemGeometry &geometry);
 bool sameGeometry(const ItemGeometry &a, const ItemGeometry &b);
 
+// 组合命令：把多个子命令合并为一次撤销/重做（AI 画布操作等场景）
+class CompositeCommand : public Command
+{
+public:
+    CompositeCommand(const QVector<Command *> &commands, bool alreadyApplied = false,
+                     const QString &text = QStringLiteral("AI 画布操作"));
+    ~CompositeCommand() override;
+
+    void redo() override;
+    void undo() override;
+    QString text() const override { return m_text; }
+
+private:
+    QVector<Command *> m_commands;
+    bool m_skipFirstRedo = false;
+    QString m_text;
+};
+
 // 添加图元 / 连接线
 class AddItemsCommand : public Command
 {

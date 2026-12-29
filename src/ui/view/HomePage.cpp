@@ -249,7 +249,7 @@ HomePage::HomePage(QWidget *parent)
     sideLayout->addWidget(navBox);
     sideLayout->addStretch(1);
 
-    auto *footer = new QLabel(QStringLiteral("FGS 1.4.0\n本地流程图工具"), side);
+    auto *footer = new QLabel(QStringLiteral("FGS 1.5.0\n本地流程图工具"), side);
     footer->setObjectName(QStringLiteral("HomeSideFooter"));
     footer->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     sideLayout->addWidget(footer);
@@ -322,6 +322,8 @@ HomePage::HomePage(QWidget *parent)
     // AI 助手内嵌页面（与列表内容切换显示）
     m_aiPanel = new AiAssistantPanel(main);
     m_aiPanel->hide();
+    connect(m_aiPanel, &AiAssistantPanel::flowchartInsertRequested, this,
+            &HomePage::aiFlowchartInsertRequested);
     mainLayout->addWidget(m_aiPanel, 1);
 
     outer->addWidget(main, 1);
@@ -333,12 +335,30 @@ HomePage::HomePage(QWidget *parent)
 void HomePage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
+    if (m_aiPanel)
+        m_aiPanel->reloadHistory();
     refresh();
 }
 
 void HomePage::refresh()
 {
     rebuildContent();
+}
+
+void HomePage::showAiAssistant()
+{
+    setSection(Section::AiAssistant);
+    if (m_aiPanel) {
+        m_aiPanel->reloadHistory();
+        m_aiPanel->show();
+    }
+}
+
+void HomePage::sendAiPrompt(const QString &prompt)
+{
+    showAiAssistant();
+    if (m_aiPanel)
+        m_aiPanel->sendPrompt(prompt);
 }
 
 void HomePage::setSection(Section section)
