@@ -1,5 +1,7 @@
 #include "MainWindow.h"
+#ifdef Q_OS_MACOS
 #include "ui/component/window/MacWindowObserver.h"
+#endif
 
 #include "HomePage.h"
 #include "LoginPage.h"

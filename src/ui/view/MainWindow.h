@@ -180,7 +180,9 @@ private:
     QWidget *m_ribbonHolder = nullptr;
     IconButton *m_fileMenuButton = nullptr;
     QWidget *m_filePopup = nullptr;
+#ifdef Q_OS_MACOS
     std::unique_ptr<MacWindowObserver> m_macWindowObserver;
+#endif
     PropertyPanel *m_propertyPanel = nullptr;
     QVector<QWidget *> m_propertyControls;
     QTimer *m_autosaveTimer = nullptr;
