@@ -45,7 +45,7 @@ public:
         : QAbstractButton(parent)
         , m_kind(kind)
     {
-        setFixedSize(46, 32);
+        setFixedSize(34, 32);
         setFocusPolicy(Qt::NoFocus);
         setCursor(Qt::ArrowCursor);
         setAttribute(Qt::WA_Hover, true);
@@ -146,11 +146,14 @@ FramelessWindow::FramelessWindow(QWidget *parent)
 #ifdef Q_OS_WIN
     setWindowFlag(Qt::FramelessWindowHint, true);
     buildTitleBar();
-    // Windows 11：DWM 原生圆角 + 柔和阴影；Windows 10 自动退化为系统阴影
+    // Windows 11：DWM 原生圆角 + 柔和淡灰外边框 + 阴影；Windows 10 自动退化为系统阴影
     HWND hwnd = reinterpret_cast<HWND>(winId());
     const DWORD cornerAttr = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
     const int roundPref = 2;     // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, cornerAttr, &roundPref, sizeof(roundPref));
+    const DWORD borderAttr = 34; // DWMWA_BORDER_COLOR
+    const COLORREF borderColor = RGB(0xD0, 0xD4, 0xDC);
+    DwmSetWindowAttribute(hwnd, borderAttr, &borderColor, sizeof(borderColor));
     MARGINS margins{1, 1, 1, 1};
     DwmExtendFrameIntoClientArea(hwnd, &margins);
 #elif defined(Q_OS_MACOS)
@@ -175,14 +178,14 @@ void FramelessWindow::buildTitleBar()
     m_titleBar = new QWidget(this);
     m_titleBar->setObjectName(QStringLiteral("TitleBar"));
     m_titleBar->setAttribute(Qt::WA_StyledBackground, true);
-    m_titleBar->setFixedHeight(42);
+    m_titleBar->setFixedHeight(32);
     m_titleBar->setStyleSheet(QStringLiteral(
         "QWidget#TitleBar { background: #E2E5EA; }"
-        "QWidget#TitleBar QLabel { color: #1F2329; font-size: 13px; }"));
+        "QWidget#TitleBar QLabel { color: #1F2329; font-size: 13px; padding-left: 12px; }"));
 
     auto *layout = new QHBoxLayout(m_titleBar);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    layout->setSpacing(0);
 
     m_titleLabel = new QLabel(windowTitle(), m_titleBar);
     m_titleLabel->setObjectName(QStringLiteral("TitleLabel"));

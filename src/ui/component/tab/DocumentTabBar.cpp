@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QMouseEvent>
@@ -15,6 +16,8 @@
 #include <QPropertyAnimation>
 #include <QTabBar>
 #include <QToolButton>
+
+#include <cmath>
 
 namespace {
 
@@ -47,8 +50,100 @@ protected:
         QSize s = QTabBar::tabSizeHint(index);
         const int h = height() > 0 ? height() : 32;
         s.setHeight(qMax(24, h));
+
+        QFont f = font();
+        f.setPixelSize(12);
+        f.setWeight(QFont::DemiBold);
+        const int textW = QFontMetrics(f).horizontalAdvance(tabText(index)) + 2;
+        const bool hasIcon = !tabIcon(index).isNull();
+        const int iconW = hasIcon ? iconSize().width() : 0;
+        const bool hasRightBtn = tabButton(index, QTabBar::RightSide) != nullptr;
+
+        if (!hasRightBtn) {
+            // 首页等无关闭按钮标签：按实际内容紧凑对称排布，避免被最小宽度或平台内边距拉宽
+            const int gap = hasIcon ? 5 : 0;
+            s.setWidth(10 + iconW + gap + textW + 10);
+        } else {
+            const int gap = hasIcon ? 5 : 0;
+            const int btnW = 18;
+            const int width = 10 + iconW + gap + textW + 6 + btnW + 8;
+            s.setWidth(qBound(108, width, 200));
+        }
         return s;
     }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        const int idx = tabAt(event->position().toPoint());
+        if (idx != m_hoverIdx) {
+            m_hoverIdx = idx;
+            update();
+        }
+        QTabBar::mouseMoveEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        if (m_hoverIdx != -1) {
+            m_hoverIdx = -1;
+            update();
+        }
+        QTabBar::leaveEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        // 手绘图标与文字，绕过 Windows QStyleSheetStyle 对 QTabBar 的额外水平留白，
+        // 保证各平台图标、文字与边框间距完全一致且紧凑对称。
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+
+        constexpr qreal kTopInset = 6.0;
+        constexpr int kPadLeft = 10;
+        constexpr int kIconGap = 5;
+
+        for (int i = 0; i < count(); ++i) {
+            const QRect r = tabRect(i);
+            if (r.isEmpty() || !r.intersects(event->rect()))
+                continue;
+
+            const QRectF content(r.left(), r.top() + kTopInset,
+                                 r.width(), qMax(0.0, r.height() - kTopInset));
+            QWidget *rightBtn = tabButton(i, QTabBar::RightSide);
+            const int padRight = rightBtn ? 8 : 10;
+
+            qreal x = content.left() + kPadLeft;
+            const QIcon icon = tabIcon(i);
+            if (!icon.isNull()) {
+                const QSize isz = iconSize();
+                const qreal iy = content.top() + (content.height() - isz.height()) / 2.0;
+                icon.paint(&p, QRect(qRound(x), qRound(iy), isz.width(), isz.height()));
+                x += isz.width() + kIconGap;
+            }
+
+            qreal rightLimit = content.right() - padRight;
+            if (rightBtn && rightBtn->isVisible())
+                rightLimit = qMin(rightLimit, qreal(rightBtn->geometry().left()) - 4.0);
+
+            QFont f = font();
+            f.setPixelSize(12);
+            const bool selected = (i == currentIndex());
+            f.setWeight(selected ? QFont::DemiBold : QFont::Normal);
+            p.setFont(f);
+            p.setPen((selected || i == m_hoverIdx) ? QColor(0x1F, 0x23, 0x29)
+                                                   : QColor(0x4E, 0x59, 0x69));
+
+            const qreal availW = qMax(0.0, rightLimit - x);
+            const QString elided = QFontMetrics(f).elidedText(
+                tabText(i), Qt::ElideRight, int(std::ceil(availW)));
+            p.drawText(QRectF(x, content.top(), availW, content.height()),
+                       Qt::AlignLeft | Qt::AlignVCenter, elided);
+        }
+    }
+
+private:
+    int m_hoverIdx = -1;
 };
 
 // 标签融合背景路径：顶部圆角 + 底部左右向外延展（Chrome 粘着脚），底部延伸到标题栏下沿
@@ -110,7 +205,7 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->setMouseTracking(true);
     m_tabs->installEventFilter(this);
-    layout->addWidget(m_tabs);
+    layout->addWidget(m_tabs, 0, Qt::AlignBottom);
 
     m_addButton = new QToolButton(this);
     m_addButton->setObjectName(QStringLiteral("DocTabAddButton"));
@@ -266,6 +361,8 @@ void DocumentTabBar::setTabIcon(int index, const QIcon &icon)
     if (index < 0 || index >= m_tabs->count())
         return;
     m_tabs->setTabIcon(index, icon);
+    m_tabs->updateGeometry();
+    update();
 }
 
 void DocumentTabBar::setTabClosable(int index, bool closable)
@@ -277,6 +374,8 @@ void DocumentTabBar::setTabClosable(int index, bool closable)
     } else {
         m_tabs->setTabButton(index, QTabBar::RightSide, nullptr);
     }
+    m_tabs->updateGeometry();
+    update();
 }
 
 bool DocumentTabBar::eventFilter(QObject *watched, QEvent *event)

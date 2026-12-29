@@ -10,7 +10,7 @@ namespace {
 
 constexpr int kBoardRadius = 11;
 const QColor kBoardBg(0xEE, 0xEE, 0xEE);
-const QColor kBoardBorder(0xE5, 0xE6, 0xEB);
+const QColor kBoardBorder(0xD5, 0xD9, 0xE0);
 
 // 覆盖在画板最上层：用背景色遮掉圆角外的子控件直角，再描一圈圆角边框。
 class BoardOverlay : public QWidget

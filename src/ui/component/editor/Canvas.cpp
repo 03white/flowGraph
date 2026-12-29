@@ -47,10 +47,10 @@ constexpr double kMinItemSize = 12.0;
 constexpr double kAnchorHoverRadius = 10.0;
 constexpr double kAnchorSnapRadius = 18.0;
 
-const QColor kCanvasBg(0xEE, 0xEE, 0xEE);
+const QColor kCanvasBg(0xDC, 0xE0, 0xE6);
 const QColor kGridColor(0xF2, 0xF3, 0xF5);
 const QColor kGridMajorColor(0xE8, 0xEA, 0xEE);
-const QColor kPageBorder(0xE0, 0xE1, 0xE5);
+const QColor kPageBorder(0xCB, 0xD0, 0xD8);
 const QColor kPageShadow(0x1F, 0x23, 0x29, 5);
 const QColor kAccent(0x36, 0x68, 0xD8);
 constexpr int kGridMajorStep = 5;
@@ -340,7 +340,8 @@ void Canvas::fitToWindow()
 void Canvas::paintEvent(QPaintEvent *event)
 {
     QPainter p(viewport());
-    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing
+                     | QPainter::SmoothPixmapTransform, true);
     p.fillRect(event->rect(), kCanvasBg);
 
     const QRectF pageRect = pageRectInView();
@@ -352,7 +353,7 @@ void Canvas::paintEvent(QPaintEvent *event)
     if (pageRect.intersects(viewportRect.adjusted(-20, -20, 20, 20))) {
         // 页面纸张阴影：低透明度多层柔和投影，避免过重的灰黑边
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x1F, 0x23, 0x29, 2));
+        p.setBrush(QColor(0x1F, 0x23, 0x29, 3));
         for (int i = 7; i >= 1; --i) {
             const QRectF r = pageRect.adjusted(-i * 0.8, -i * 0.8 + 1.0,
                                                i * 0.8, i * 0.8 + 2.0);

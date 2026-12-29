@@ -22,7 +22,9 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QAbstractButton>
+#include <QPalette>
 #include <QPushButton>
+#include <QStyleFactory>
 #include <QTimer>
 #include <QToolButton>
 
@@ -36,17 +38,40 @@ bool g_ok = true;
 // macOS 固定 PingFang SC；字号统一 13px，保证两平台观感一致。
 void applyPlatformUiFont(QApplication &app)
 {
+#if defined(Q_OS_WIN)
+    // Windows 使用 Fusion 基底替代陈旧的 windowsvistastyle，控件度量与滚动/弹层观感更干净现代
+    if (QStyle *fusion = QStyleFactory::create(QStringLiteral("Fusion")))
+        app.setStyle(fusion);
+    QPalette pal = app.palette();
+    pal.setColor(QPalette::Window, QColor(0xEE, 0xEE, 0xEE));
+    pal.setColor(QPalette::WindowText, QColor(0x1F, 0x23, 0x29));
+    pal.setColor(QPalette::Base, QColor(0xFF, 0xFF, 0xFF));
+    pal.setColor(QPalette::AlternateBase, QColor(0xF5, 0xF6, 0xF8));
+    pal.setColor(QPalette::Text, QColor(0x1F, 0x23, 0x29));
+    pal.setColor(QPalette::Button, QColor(0xFF, 0xFF, 0xFF));
+    pal.setColor(QPalette::ButtonText, QColor(0x1F, 0x23, 0x29));
+    pal.setColor(QPalette::Highlight, QColor(0x36, 0x68, 0xD8));
+    pal.setColor(QPalette::HighlightedText, QColor(0xFF, 0xFF, 0xFF));
+    pal.setColor(QPalette::PlaceholderText, QColor(0x8F, 0x95, 0x9E));
+    app.setPalette(pal);
+#endif
+
     QFont font = app.font();
 #if defined(Q_OS_WIN)
     font.setFamilies({QStringLiteral("Microsoft YaHei UI"),
                       QStringLiteral("Microsoft YaHei"),
                       QStringLiteral("Segoe UI")});
+    // 关闭 Windows 硬网格 hinting，使用柔和灰度抗锯齿，减少小字号中文笔画粗细不均
+    font.setHintingPreference(QFont::PreferNoHinting);
+    font.setStyleStrategy(QFont::PreferAntialias);
 #elif defined(Q_OS_MACOS)
     font.setFamilies({QStringLiteral("PingFang SC"),
                       QStringLiteral("Helvetica Neue")});
+    font.setHintingPreference(QFont::PreferDefaultHinting);
+#else
+    font.setHintingPreference(QFont::PreferDefaultHinting);
 #endif
     font.setPixelSize(13);
-    font.setHintingPreference(QFont::PreferDefaultHinting);
     app.setFont(font);
 }
 
@@ -997,7 +1022,8 @@ int main(int argc, char *argv[])
     const bool devNeedsCanvas =
         args.contains(QStringLiteral("--selftest")) || args.contains(QStringLiteral("--demo"))
         || args.contains(QStringLiteral("--screenshot")) || args.contains(QStringLiteral("--conn"))
-        || args.contains(QStringLiteral("--property")) || args.indexOf(QStringLiteral("--tab")) > 0
+        || args.contains(QStringLiteral("--property")) || args.contains(QStringLiteral("--ai"))
+        || args.indexOf(QStringLiteral("--tab")) > 0
         || args.indexOf(QStringLiteral("--size")) > 0;
     if (devNeedsCanvas && !forceHome && !wantLogin
         && (openPath.isEmpty() || args.contains(QStringLiteral("--selftest"))))
@@ -1025,6 +1051,8 @@ int main(int argc, char *argv[])
         window.loadDemoContent();
     if (args.contains(QStringLiteral("--property")))
         window.setPropertyPanelOpen(true, false);
+    if (args.contains(QStringLiteral("--ai")))
+        window.setAiDrawerOpen(true, false);
     const int sizeIdx = args.indexOf(QStringLiteral("--size"));
     if (sizeIdx > 0 && sizeIdx + 1 < args.size()) {
         const QStringList parts = args.at(sizeIdx + 1).split(QLatin1Char('x'));

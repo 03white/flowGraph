@@ -180,12 +180,12 @@ void NavTabBar::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
     QPainter p(this);
-    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing, true);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing
+                     | QPainter::SmoothPixmapTransform, true);
 
     const auto geo = tabGeometry();
     QFont baseFont = font();
     baseFont.setPixelSize(m_fontPixel);
-    baseFont.setHintingPreference(QFont::PreferDefaultHinting);
 
     for (int i = 0; i < m_tabs.size(); ++i) {
         const qreal x1 = geo.at(i).first;

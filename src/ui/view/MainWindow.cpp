@@ -142,12 +142,12 @@ QWidget#DocumentTabBar { background: transparent; }
 QWidget#MacTabBarRow { background: #E2E5EA; border-bottom: none; }
 QTabBar#DocTabs { background: transparent; }
 QTabBar#DocTabs::tab { background: transparent; border: none;
-                       padding: 6px 14px 0px 10px; margin: 0px 2px 0px 2px;
-                       color: #4E5969; font-size: 12px; min-width: 76px; }
+                       padding: 6px 10px 0px 10px; margin: 0px 2px 0px 2px;
+                       color: #4E5969; font-size: 12px; }
 QTabBar#DocTabs::tab:hover:!selected { background: transparent; color: #1F2329; }
 QTabBar#DocTabs::tab:selected { background: transparent; color: #1F2329; font-weight: 600; }
 QToolButton#DocTabAddButton { border: none; background: transparent; color: #4E5969;
-                              font-size: 12px; border-radius: 0px; padding: 0px 20px 0px 6px; }
+                              font-size: 12px; border-radius: 0px; padding: 0px 20px 0px 8px; }
 QToolButton#DocTabAddButton:hover { background: transparent; color: #1F2329; }
 QToolButton#DocTabAddButton::menu-indicator { image: url(:/icons/ui/chevron-down.svg);
                                               width: 10px; height: 10px;
@@ -849,9 +849,15 @@ QWidget *MainWindow::buildRibbonStart()
     m_fontCombo->setToolTip(QStringLiteral("字体"));
     auto *fontCombo = m_fontCombo;
     const QStringList families = {
+#ifdef Q_OS_WIN
+        QStringLiteral("微软雅黑"), QStringLiteral("Segoe UI"),
+        QStringLiteral("Arial"), QStringLiteral("宋体"), QStringLiteral("黑体")
+#else
         QStringLiteral("PingFang SC"), QStringLiteral("微软雅黑"),
         QStringLiteral("Helvetica Neue"), QStringLiteral("Arial"),
-        QStringLiteral("Songti SC")};
+        QStringLiteral("Songti SC")
+#endif
+    };
     auto *fontMenu = new ContextMenu(fontCombo);
     for (const QString &family : families)
         fontMenu->addAction(family);
@@ -2165,6 +2171,12 @@ void MainWindow::updateRibbonArrows()
         return;
     QScrollBar *bar = m_ribbonScroll->horizontalScrollBar();
     const bool overflow = bar->maximum() > 0;
+    if (QLayout *holderLayout = m_ribbonHolder->layout()) {
+        const int side = overflow ? 22 : 0;
+        const QMargins cur = holderLayout->contentsMargins();
+        if (cur.left() != side || cur.right() != side)
+            holderLayout->setContentsMargins(side, 0, side, 0);
+    }
     m_ribbonLeftArrow->setVisible(overflow);
     m_ribbonRightArrow->setVisible(overflow);
     if (overflow) {
@@ -2290,7 +2302,7 @@ void MainWindow::buildAiDock()
 {
     // AI 对话框作为右侧抽屉内容卡片，由 m_aiDrawer 裁剪动画滑出，交互方式与属性面板一致
     auto *card = new Card(m_aiDrawer ? m_aiDrawer : this);
-    card->setFillColor(QColor(0xFF, 0xFF, 0xFF));
+    card->setFillColor(QColor(0xF5, 0xF5, 0xF5));
     card->setRadius(6);
     card->setFixedWidth(kAiCardWidth);
     auto *layout = new QVBoxLayout(card);
@@ -4278,7 +4290,12 @@ void MainWindow::syncTextUi()
     const ShapeStyle &style = shape->style;
 
     if (m_fontCombo) {
-        const int idx = m_fontCombo->findText(style.textFont.family());
+        QString fam = style.textFont.family();
+        int idx = m_fontCombo->findText(fam);
+        if (idx < 0 && (fam == QStringLiteral("Microsoft YaHei UI")
+                        || fam == QStringLiteral("Microsoft YaHei"))) {
+            idx = m_fontCombo->findText(QStringLiteral("微软雅黑"));
+        }
         if (idx >= 0) {
             const QSignalBlocker blocker(m_fontCombo);
             m_fontCombo->setCurrentIndex(idx);

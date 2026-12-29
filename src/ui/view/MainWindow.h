@@ -50,6 +50,7 @@ public:
     void loadDemoContent();
     // 开发辅助/外部控制：展开或收起属性抽屉
     void setPropertyPanelOpen(bool open, bool animate = true);
+    void setAiDrawerOpen(bool open, bool animate = true);
     // 外部打开文件（命令行参数 / macOS 文件打开事件）
     bool openFile(const QString &path);
     // 新建空白文档标签并激活（命令行开发参数等场景使用）
@@ -109,7 +110,6 @@ private:
     void buildPropertyDock();
     void buildAiDock();
     void positionAiDrawerCard();
-    void setAiDrawerOpen(bool open, bool animate = true);
     void applyStyle();
 
     void addShapeGroup(QVBoxLayout *layout, const QString &title,

@@ -248,7 +248,8 @@ void DropdownButton::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing
+                     | QPainter::SmoothPixmapTransform, true);
 
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     if (m_open && isEnabled()) {
@@ -261,21 +262,25 @@ void DropdownButton::paintEvent(QPaintEvent *event)
         p.drawRoundedRect(r, 6, 6);
     }
 
-    // 内容（图标 + 文字 + 指示器）作为整体在按钮内居中：
-    // 固定宽度按钮（如字体、页面大小）不再把指示器顶到最右端，指示器始终紧跟文字 4px 间距
-    const int textWidth = m_label.isEmpty()
-                              ? 0
-                              : QFontMetrics(m_labelFont).horizontalAdvance(m_label);
+    // 内容（图标 + 文字 + 指示器）作为整体在按钮内居中；超宽时对文字右省略，不向左侧溢出裁切
+    const QFontMetrics fm(m_labelFont);
     const int iw = iconWidth();
+    const int fixedExtra = kLeftPad + kRightPad + iw + (iw > 0 && !m_label.isEmpty() ? 5 : 0)
+                           + (iw > 0 || !m_label.isEmpty() ? 4 : 0) + kIndicatorWidth;
+    const int maxTextWidth = qMax(0, width() - fixedExtra);
+    const QString drawLabel = m_label.isEmpty()
+                                  ? QString()
+                                  : fm.elidedText(m_label, Qt::ElideRight, maxTextWidth);
+    const int textWidth = drawLabel.isEmpty() ? 0 : fm.horizontalAdvance(drawLabel);
     int contentWidth = iw;
-    if (!m_label.isEmpty()) {
+    if (!drawLabel.isEmpty()) {
         contentWidth += (iw > 0 ? 5 : 0) + textWidth;
     }
-    if (iw > 0 || !m_label.isEmpty())
+    if (iw > 0 || !drawLabel.isEmpty())
         contentWidth += 4;
     contentWidth += kIndicatorWidth;
 
-    qreal x = (width() - contentWidth) / 2.0;
+    qreal x = qMax<qreal>(kLeftPad, (width() - contentWidth) / 2.0);
     if (iw > 0) {
         const qreal iy = (height() - iw) / 2.0;
         if (!m_iconName.isEmpty()) {
@@ -296,19 +301,19 @@ void DropdownButton::paintEvent(QPaintEvent *event)
         x += iw + 5;
     }
 
-    if (!m_label.isEmpty()) {
+    if (!drawLabel.isEmpty()) {
         p.setFont(m_labelFont);
         const QColor labelColor = !isEnabled() ? kDisabledInk : kInk;
         p.setPen(labelColor);
         p.drawText(QRectF(x, 0.0, textWidth + 1.0, height()),
-                   Qt::AlignVCenter | Qt::AlignLeft, m_label);
+                   Qt::AlignVCenter | Qt::AlignLeft, drawLabel);
     }
 
     // 右侧下拉指示器：紧跟文字 4px，随菜单展开状态旋转（0° 朝下，180° 朝上）
     const QColor chevronColor = !isEnabled()
                                     ? svgicons::disabledColor()
                                     : (m_open ? kInk : (m_hover ? kInk : kIndicator));
-    const qreal cx = x + (m_label.isEmpty() ? 0.0 : textWidth) + 4.0
+    const qreal cx = x + (drawLabel.isEmpty() ? 0.0 : textWidth) + 4.0
                      + kIndicatorWidth / 2.0;
     const qreal cy = height() / 2.0 + 0.5;
     p.save();

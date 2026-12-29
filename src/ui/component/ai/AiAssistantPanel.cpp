@@ -162,6 +162,19 @@ QPushButton#AiSendButton:pressed { background: #3668D8; }
 QPushButton#AiSendButton:disabled { background: #C9CDD4; }
 )";
 
+// 抽屉模式覆盖样式：背景透出外层 Card 的 #F5F5F5，与属性面板保持一致
+const char *kAiDrawerStyleOverride = R"(
+QWidget#AiPanelCard,
+QWidget#AiChatArea,
+QScrollArea#AiChatScroll,
+QScrollArea#AiChatScroll > QWidget > QWidget,
+QWidget#AiMessagesContainer,
+QWidget#AiInputArea { background: transparent; }
+QLabel#AiChatBadge { background: #E8EAEE; }
+QLabel#AiUserBubble { background: #E6EAF0; }
+QWidget#AiInputCard { background: #FFFFFF; border: 1px solid #E2E4E9; border-radius: 10px; }
+)";
+
 void clearLayoutItems(QLayout *layout)
 {
     if (!layout)
@@ -185,7 +198,10 @@ AiAssistantPanel::AiAssistantPanel(QWidget *parent, bool drawerMode)
     , m_drawerMode(drawerMode)
 {
     setObjectName(QStringLiteral("AiAssistantPanel"));
-    setStyleSheet(QString::fromUtf8(kAiStyle));
+    QString style = QString::fromUtf8(kAiStyle);
+    if (m_drawerMode)
+        style += QString::fromUtf8(kAiDrawerStyleOverride);
+    setStyleSheet(style);
     if (!m_drawerMode)
         m_store.load();
     buildUi();
@@ -474,7 +490,9 @@ void AiAssistantPanel::buildUi()
     chatLayout->addWidget(header);
     auto *headerLine = new QFrame(chatArea);
     headerLine->setFixedHeight(1);
-    headerLine->setStyleSheet(QStringLiteral("background: #EEF0F3; border: none;"));
+    headerLine->setStyleSheet(m_drawerMode
+                                  ? QStringLiteral("background: #E5E6EB; border: none;")
+                                  : QStringLiteral("background: #EEF0F3; border: none;"));
     chatLayout->addWidget(headerLine);
 
     m_chatBody = new QWidget(chatArea);
@@ -488,6 +506,8 @@ void AiAssistantPanel::buildUi()
     m_chatScroll->setWidgetResizable(true);
     m_chatScroll->setFrameShape(QFrame::NoFrame);
     m_chatScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    if (m_drawerMode && m_chatScroll->viewport())
+        m_chatScroll->viewport()->setAutoFillBackground(false);
     m_messagesWidget = new QWidget(m_chatScroll);
     m_messagesWidget->setObjectName(QStringLiteral("AiMessagesContainer"));
     m_messagesLayout = new QVBoxLayout(m_messagesWidget);
