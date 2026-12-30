@@ -4,9 +4,13 @@
 #include "ui/component/ai/AiAssistantPanel.h"
 #include "ui/component/icon/SvgIcon.h"
 
+#include <QAbstractButton>
 #include <QAction>
+#include <QDateTime>
 #include <QDir>
+#include <QEnterEvent>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -14,12 +18,16 @@
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLineEdit>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QShowEvent>
 #include <QStandardPaths>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace {
 
@@ -74,6 +82,206 @@ void clearLayout(QLayout *layout)
     }
 }
 
+constexpr int kTablePadX = 12;
+
+struct TableColumns
+{
+    int nameX = 0;
+    int nameW = 0;
+    int typeX = 0;
+    int typeW = 0;
+    int ownerX = 0;
+    int ownerW = 0;
+    int timeX = 0;
+    int timeW = 0;
+};
+
+TableColumns computeTableColumns(int totalWidth)
+{
+    TableColumns c;
+    const int inner = qMax(320, totalWidth - kTablePadX * 2);
+    c.timeW = qBound(92, int(std::round(inner * 0.16)), 150);
+    c.ownerW = qBound(92, int(std::round(inner * 0.19)), 180);
+    c.typeW = qBound(84, int(std::round(inner * 0.18)), 160);
+    c.nameW = qMax(140, inner - c.typeW - c.ownerW - c.timeW);
+
+    c.nameX = kTablePadX;
+    c.typeX = c.nameX + c.nameW + 12;
+    c.ownerX = c.typeX + c.typeW;
+    c.timeX = c.ownerX + c.ownerW;
+    c.nameW = qMax(80, c.nameW - 12);
+    return c;
+}
+
+QString currentOwnerName()
+{
+    QString user = qEnvironmentVariable("USERNAME").trimmed();
+    if (user.isEmpty())
+        user = qEnvironmentVariable("USER").trimmed();
+    return user.isEmpty() ? QStringLiteral("本机用户") : user;
+}
+
+QString formatRelativeTime(const QDateTime &modified, bool exists)
+{
+    if (!exists || !modified.isValid())
+        return QStringLiteral("—");
+    const QDateTime now = QDateTime::currentDateTime();
+    const qint64 secs = modified.secsTo(now);
+    if (secs < 60)
+        return QStringLiteral("刚刚");
+    if (secs < 3600)
+        return QStringLiteral("%1分钟前").arg(secs / 60);
+    if (secs < 86400)
+        return QStringLiteral("%1小时前").arg(secs / 3600);
+    const qint64 days = secs / 86400;
+    if (days <= 7)
+        return QStringLiteral("%1天前").arg(days);
+    return modified.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+// 首页文件表格列头（文件名 | 文件类型 | 拥有者 | 修改时间），与数据行共享同一列宽计算
+class RecentTableHeader : public QWidget
+{
+public:
+    explicit RecentTableHeader(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("HomeRecentTableHeader"));
+        setFixedHeight(30);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        QFont f = font();
+        f.setPixelSize(12);
+        f.setWeight(QFont::Normal);
+        p.setFont(f);
+        p.setPen(QColor(0x86, 0x90, 0x9C));
+
+        const TableColumns c = computeTableColumns(width());
+        const int h = height();
+        p.drawText(QRect(c.nameX, 0, c.nameW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("文件名"));
+        p.drawText(QRect(c.typeX, 0, c.typeW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("文件类型"));
+        p.drawText(QRect(c.ownerX, 0, c.ownerW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("拥有者"));
+        p.drawText(QRect(c.timeX, 0, c.timeW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringLiteral("修改时间"));
+    }
+};
+
+// 首页无框文件表格行（对齐参考图：实心彩色图标 + 4 列文本 + 淡灰底分隔线 + 柔和圆角悬停态）
+class RecentFileRow : public QAbstractButton
+{
+public:
+    RecentFileRow(const QString &iconName, const QString &name, const QString &fileType,
+                  const QString &owner, const QString &timeText, bool exists,
+                  QWidget *parent = nullptr)
+        : QAbstractButton(parent)
+        , m_iconName(iconName)
+        , m_name(name)
+        , m_fileType(fileType)
+        , m_owner(owner)
+        , m_timeText(timeText)
+        , m_exists(exists)
+    {
+        setObjectName(QStringLiteral("HomeRecentItem"));
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        setFixedHeight(50);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+    QSize sizeHint() const override { return QSize(560, 50); }
+
+protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        m_hover = true;
+        update();
+        QAbstractButton::enterEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        m_hover = false;
+        update();
+        QAbstractButton::leaveEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing
+                             | QPainter::SmoothPixmapTransform,
+                         true);
+
+        if (m_hover || isDown()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(isDown() ? QColor(0xE4, 0xE8, 0xF0) : QColor(0xEC, 0xEF, 0xF5));
+            p.drawRoundedRect(QRectF(rect()).adjusted(0.0, 2.0, 0.0, -2.0), 6.0, 6.0);
+        } else {
+            p.setPen(QPen(QColor(0xEB, 0xEE, 0xF3), 1.0));
+            p.drawLine(QPointF(kTablePadX, height() - 0.5),
+                       QPointF(width() - kTablePadX, height() - 0.5));
+        }
+
+        const TableColumns c = computeTableColumns(width());
+        const int h = height();
+
+        // 图标 + 文件名
+        constexpr int kIconSize = 22;
+        const QPixmap pm = svgicons::pixmap(m_iconName, kIconSize, Qt::white);
+        if (!pm.isNull()) {
+            p.save();
+            if (!m_exists)
+                p.setOpacity(0.45);
+            p.drawPixmap(QPointF(c.nameX, (h - kIconSize) / 2.0), pm);
+            p.restore();
+        }
+
+        QFont nameFont = font();
+        nameFont.setPixelSize(13);
+        nameFont.setWeight(QFont::Normal);
+        p.setFont(nameFont);
+        p.setPen(m_exists ? QColor(0x1F, 0x23, 0x29) : QColor(0x9A, 0xA1, 0xAC));
+        const int textX = c.nameX + kIconSize + 10;
+        const int textW = qMax(40, c.nameW - kIconSize - 10);
+        const QString displayName = m_exists ? m_name : (m_name + QStringLiteral("（文件不存在）"));
+        const QString elidedName = QFontMetrics(nameFont).elidedText(displayName, Qt::ElideRight,
+                                                                     textW);
+        p.drawText(QRect(textX, 0, textW, h), Qt::AlignLeft | Qt::AlignVCenter, elidedName);
+
+        // 文件类型 / 拥有者 / 修改时间
+        QFont metaFont = font();
+        metaFont.setPixelSize(13);
+        metaFont.setWeight(QFont::Normal);
+        p.setFont(metaFont);
+        p.setPen(QColor(0x86, 0x90, 0x9C));
+        const QFontMetrics metaFm(metaFont);
+        p.drawText(QRect(c.typeX, 0, c.typeW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   metaFm.elidedText(m_fileType, Qt::ElideRight, c.typeW));
+        p.drawText(QRect(c.ownerX, 0, c.ownerW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   metaFm.elidedText(m_owner, Qt::ElideRight, c.ownerW));
+        p.drawText(QRect(c.timeX, 0, c.timeW, h), Qt::AlignLeft | Qt::AlignVCenter,
+                   metaFm.elidedText(m_timeText, Qt::ElideRight, c.timeW));
+    }
+
+private:
+    QString m_iconName;
+    QString m_name;
+    QString m_fileType;
+    QString m_owner;
+    QString m_timeText;
+    bool m_exists = true;
+    bool m_hover = false;
+};
+
 const char *kHomeStyle = R"(
 QWidget#HomePage { background: #F5F6F8; }
 QWidget#HomeSide { background: #FFFFFF; border-right: 1px solid #E8EBF0; }
@@ -92,13 +300,14 @@ QPushButton#HomeOpenBtn {
 }
 QPushButton#HomeOpenBtn:hover { background: #F5F8FF; border-color: #3668D8; }
 QLineEdit#HomeSearch {
-    background: #FFFFFF; color: #1F2329; border: 1px solid #E5E6EB; border-radius: 10px;
-    padding: 5px 10px; font-size: 13px; min-height: 24px;
+    background: #FFFFFF; color: #1F2329; border: 1px solid #E5E6EB; border-radius: 18px;
+    padding: 5px 12px; font-size: 13px; min-height: 24px;
 }
 QLineEdit#HomeSearch:hover { background: #FFFFFF; border-color: #C9CDD4; }
 QLineEdit#HomeSearch:focus { background: #FFFFFF; border-color: #3668D8; }
 QLabel#HomeSectionTitle { color: #1F2329; font-size: 16px; font-weight: 600; }
 QLabel#HomeSectionCount { color: #86909C; font-size: 12px; }
+QLabel#HomeRecentGroupHeader { color: #4E5969; font-size: 12px; padding: 8px 12px 4px 12px; }
 QLabel#HomeEmptyTitle { color: #86909C; font-size: 13px; }
 QLabel#HomeEmptyHint { color: #A2A7AF; font-size: 12px; }
 QPushButton#HomeRecentItem {
@@ -249,7 +458,7 @@ HomePage::HomePage(QWidget *parent)
     sideLayout->addWidget(navBox);
     sideLayout->addStretch(1);
 
-    auto *footer = new QLabel(QStringLiteral("FGS 1.5.0\n本地流程图工具"), side);
+    auto *footer = new QLabel(QStringLiteral("FGS 1.6.0\n本地流程图工具"), side);
     footer->setObjectName(QStringLiteral("HomeSideFooter"));
     footer->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     sideLayout->addWidget(footer);
@@ -409,6 +618,7 @@ void HomePage::rebuildContent()
         return;
     if (!m_contentLayout)
         return;
+    m_contentLayout->setSpacing(8);
     clearLayout(m_contentLayout);
     switch (m_section) {
     case Section::AiAssistant:
@@ -527,22 +737,69 @@ void HomePage::buildRecentSection()
         return;
     }
 
-    const QColor itemColor(0x4E, 0x59, 0x69);
+    m_contentLayout->setSpacing(0);
+    m_contentLayout->addWidget(new RecentTableHeader(this));
+
+    struct RecentEntry
+    {
+        QString path;
+        QString name;
+        QString fileType;
+        QString iconName;
+        QString timeText;
+        bool exists = true;
+    };
+    QVector<RecentEntry> within7Days;
+    QVector<RecentEntry> within30Days;
+    QVector<RecentEntry> earlier;
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString owner = currentOwnerName();
+
     for (const QString &path : filtered) {
         QFileInfo info(path);
-        const QString state = info.exists() ? QString() : QStringLiteral("（文件不存在）");
-        auto *item = new QPushButton(this);
-        item->setObjectName(QStringLiteral("HomeRecentItem"));
-        item->setCursor(Qt::PointingHandCursor);
-        item->setFixedHeight(54);
-        item->setIcon(QIcon(svgicons::pixmap(QStringLiteral("document"), 20, itemColor)));
-        item->setIconSize(QSize(20, 20));
-        item->setText(QStringLiteral("%1%2\n%3").arg(info.fileName(), state,
-                                                     QDir::toNativeSeparators(path)));
-        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        connect(item, &QPushButton::clicked, this, [this, path] { emit recentRequested(path); });
-        m_contentLayout->addWidget(item);
+        const bool exists = info.exists();
+        const bool isSvg = info.suffix().compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0;
+        RecentEntry entry;
+        entry.path = path;
+        entry.name = info.completeBaseName().isEmpty() ? info.fileName() : info.completeBaseName();
+        entry.fileType = isSvg ? QStringLiteral("SVG 文件") : QStringLiteral("本地文件");
+        entry.iconName = isSvg ? QStringLiteral("tab-svg") : QStringLiteral("tab-document");
+        entry.exists = exists;
+        const QDateTime modified = exists ? info.lastModified() : QDateTime();
+        entry.timeText = formatRelativeTime(modified, exists);
+
+        if (exists && modified.isValid()) {
+            const qint64 secs = modified.secsTo(now);
+            if (secs <= 7LL * 86400LL)
+                within7Days.append(entry);
+            else if (secs <= 30LL * 86400LL)
+                within30Days.append(entry);
+            else
+                earlier.append(entry);
+        } else {
+            earlier.append(entry);
+        }
     }
+
+    auto addGroup = [this, &owner](const QString &groupTitle, const QVector<RecentEntry> &entries) {
+        if (entries.isEmpty())
+            return;
+        auto *groupLabel = new QLabel(groupTitle, this);
+        groupLabel->setObjectName(QStringLiteral("HomeRecentGroupHeader"));
+        m_contentLayout->addWidget(groupLabel);
+        for (const RecentEntry &entry : entries) {
+            auto *row = new RecentFileRow(entry.iconName, entry.name, entry.fileType, owner,
+                                          entry.timeText, entry.exists, this);
+            row->setToolTip(QDir::toNativeSeparators(entry.path));
+            const QString path = entry.path;
+            connect(row, &QAbstractButton::clicked, this, [this, path] { emit recentRequested(path); });
+            m_contentLayout->addWidget(row);
+        }
+    };
+
+    addGroup(QStringLiteral("7天内"), within7Days);
+    addGroup(QStringLiteral("1个月内"), within30Days);
+    addGroup(QStringLiteral("更早"), earlier);
     m_contentLayout->addStretch(1);
 }
 

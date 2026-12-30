@@ -7,14 +7,16 @@
 #include <QDrag>
 #include <QEnterEvent>
 #include <QEvent>
-#include <QGridLayout>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QResizeEvent>
 
 namespace {
 constexpr int kCell = 40;
+constexpr int kHSpace = 4;
+constexpr int kVSpace = 4;
 constexpr int kIconSize = 26;
 const QColor kHover(0xF2, 0xF3, 0xF5);
 const char *kMimeType = "application/x-flowgraph-shape";
@@ -72,7 +74,7 @@ protected:
     {
         Q_UNUSED(event)
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform, true);
 
         if (m_hover) {
             p.setPen(Qt::NoPen);
@@ -147,34 +149,81 @@ private:
 
 ShapePalette::ShapePalette(const QVector<shapes::Kind> &kinds, int columns, QWidget *parent)
     : QWidget(parent)
-    , m_columns(columns)
+    , m_defaultColumns(qMax(1, columns))
 {
-    m_grid = new QGridLayout(this);
-    m_grid->setContentsMargins(0, 0, 0, 0);
-    m_grid->setHorizontalSpacing(4);
-    m_grid->setVerticalSpacing(4);
+    QSizePolicy policy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
     setKinds(kinds);
 }
 
 void ShapePalette::rebuild()
 {
     for (Item *item : m_items) {
-        m_grid->removeWidget(item);
+        item->hide();
         delete item;
     }
     m_items.clear();
 
-    for (int i = 0; i < m_kinds.size(); ++i) {
-        auto *item = new Item(m_kinds.at(i), this);
+    for (const shapes::Kind kind : m_kinds) {
+        auto *item = new Item(kind, this);
         item->setColored(m_colored);
         connect(item, &QAbstractButton::clicked, this, [this, item] {
             emit shapeActivated(item->kind());
         });
-        m_grid->addWidget(item, i / m_columns, i % m_columns, Qt::AlignLeft | Qt::AlignTop);
+        item->show();
         m_items << item;
     }
-    m_grid->setColumnStretch(m_columns, 1);
     setFilter(m_filter);
+}
+
+int ShapePalette::doLayout(int width, bool apply) const
+{
+    const int availW = qMax(kCell, width);
+    int x = 0;
+    int y = 0;
+    bool any = false;
+    for (Item *item : m_items) {
+        if (item->isHidden())
+            continue;
+        if (x > 0 && x + kCell > availW) {
+            x = 0;
+            y += kCell + kVSpace;
+        }
+        if (apply)
+            item->setGeometry(x, y, kCell, kCell);
+        x += kCell + kHSpace;
+        any = true;
+    }
+    return any ? (y + kCell) : 0;
+}
+
+int ShapePalette::heightForWidth(int width) const
+{
+    return doLayout(width, false);
+}
+
+QSize ShapePalette::sizeHint() const
+{
+    const int defaultW = m_defaultColumns * kCell + (m_defaultColumns - 1) * kHSpace;
+    const int w = width() > 0 ? width() : defaultW;
+    return QSize(w, heightForWidth(w));
+}
+
+QSize ShapePalette::minimumSizeHint() const
+{
+    const int w = width() > 0 ? width() : kCell;
+    return QSize(kCell, heightForWidth(w));
+}
+
+void ShapePalette::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    const int h = doLayout(width(), true);
+    if (h != m_lastLayoutHeight) {
+        m_lastLayoutHeight = h;
+        updateGeometry();
+    }
 }
 
 void ShapePalette::setKinds(const QVector<shapes::Kind> &kinds)
@@ -191,6 +240,11 @@ void ShapePalette::setFilter(const QString &text)
                            || shapes::label(item->kind()).contains(text, Qt::CaseInsensitive);
         item->setVisible(match);
     }
+    const int h = doLayout(width() > 0 ? width()
+                                       : (m_defaultColumns * kCell + (m_defaultColumns - 1) * kHSpace),
+                           true);
+    m_lastLayoutHeight = h;
+    updateGeometry();
 }
 
 void ShapePalette::setColored(bool colored)

@@ -47,10 +47,10 @@ constexpr double kMinItemSize = 12.0;
 constexpr double kAnchorHoverRadius = 10.0;
 constexpr double kAnchorSnapRadius = 18.0;
 
-const QColor kCanvasBg(0xDC, 0xE0, 0xE6);
+const QColor kCanvasBg(230, 230, 230);
 const QColor kGridColor(0xF2, 0xF3, 0xF5);
 const QColor kGridMajorColor(0xE8, 0xEA, 0xEE);
-const QColor kPageBorder(0xCB, 0xD0, 0xD8);
+const QColor kPageBorder(0xD8, 0xD8, 0xD8);
 const QColor kPageShadow(0x1F, 0x23, 0x29, 5);
 const QColor kAccent(0x36, 0x68, 0xD8);
 constexpr int kGridMajorStep = 5;
@@ -80,6 +80,8 @@ QSizeF defaultSize(shapes::Kind kind)
 Canvas::Canvas(QWidget *parent)
     : QAbstractScrollArea(parent)
 {
+    setObjectName(QStringLiteral("EditorCanvas"));
+    setAttribute(Qt::WA_StyledBackground, true);
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -95,8 +97,19 @@ Canvas::Canvas(QWidget *parent)
     viewport()->setAcceptDrops(true);
     viewport()->installEventFilter(this);
 
-    connect(horizontalScrollBar(), &QScrollBar::valueChanged, viewport(), qOverload<>(&QWidget::update));
-    connect(verticalScrollBar(), &QScrollBar::valueChanged, viewport(), qOverload<>(&QWidget::update));
+    auto syncFromScrollBars = [this] {
+        if (m_updatingScrollBars)
+            return;
+        if (m_editingItem)
+            commitTextEditing();
+        m_viewOffset = QPointF(-(m_scrollOrigin.x() + horizontalScrollBar()->value()),
+                               -(m_scrollOrigin.y() + verticalScrollBar()->value()));
+        viewport()->update();
+    };
+    connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, syncFromScrollBars);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, syncFromScrollBars);
+    connect(horizontalScrollBar(), &QScrollBar::sliderReleased, this, [this] { updateScrollBars(); });
+    connect(verticalScrollBar(), &QScrollBar::sliderReleased, this, [this] { updateScrollBars(); });
 
     connect(&m_stack, &CommandStack::stateChanged, this, [this] {
         emit undoAvailable(m_stack.canUndo());
@@ -231,19 +244,8 @@ ViewTransform Canvas::viewTransform() const
 {
     ViewTransform vt;
     vt.zoom = m_zoom;
-    const QPointF extra = centeringExtra();
-    vt.offset = QPointF(extra.x() + kMargin - horizontalScrollBar()->value(),
-                        extra.y() + kMargin - verticalScrollBar()->value());
+    vt.offset = m_viewOffset;
     return vt;
-}
-
-QPointF Canvas::centeringExtra() const
-{
-    const QSize vp = viewport()->size();
-    const double contentW = page().size.width() * m_zoom + 2 * kMargin;
-    const double contentH = page().size.height() * m_zoom + 2 * kMargin;
-    return QPointF(std::max(0.0, (vp.width() - contentW) / 2.0),
-                   std::max(0.0, (vp.height() - contentH) / 2.0));
 }
 
 QRectF Canvas::pageRectInView() const
@@ -256,25 +258,65 @@ QRectF Canvas::pageRectInView() const
 void Canvas::updateScrollBars()
 {
     const QSize vp = viewport()->size();
-    const int contentW = int(std::ceil(page().size.width() * m_zoom)) + 2 * kMargin;
-    const int contentH = int(std::ceil(page().size.height() * m_zoom)) + 2 * kMargin;
+    if (vp.isEmpty())
+        return;
 
-    horizontalScrollBar()->setRange(0, std::max(0, contentW - vp.width()));
+    // 无限画布动态滚动范围：覆盖页面、全部可见图元、当前视口，并在四周预留充足探索空间
+    QRectF bounds(0.0, 0.0, page().size.width() * m_zoom, page().size.height() * m_zoom);
+    for (const ShapeItem *item : page().items) {
+        if (!item->hidden) {
+            const QRectF b = item->boundingRect();
+            bounds = bounds.united(QRectF(b.left() * m_zoom, b.top() * m_zoom,
+                                          b.width() * m_zoom, b.height() * m_zoom));
+        }
+    }
+    const QRectF viewArea(-m_viewOffset.x(), -m_viewOffset.y(), vp.width(), vp.height());
+    bounds = bounds.united(viewArea);
+
+    const double padX = std::max<double>(vp.width(), 600.0);
+    const double padY = std::max<double>(vp.height(), 600.0);
+    bounds.adjust(-padX, -padY, padX, padY);
+
+    m_scrollOrigin = bounds.topLeft();
+    const int maxH = std::max(0, int(std::ceil(bounds.width() - vp.width())));
+    const int maxV = std::max(0, int(std::ceil(bounds.height() - vp.height())));
+    const int valH = std::clamp(int(std::lround(-m_viewOffset.x() - m_scrollOrigin.x())), 0, maxH);
+    const int valV = std::clamp(int(std::lround(-m_viewOffset.y() - m_scrollOrigin.y())), 0, maxV);
+
+    m_updatingScrollBars = true;
+    horizontalScrollBar()->setRange(0, maxH);
     horizontalScrollBar()->setPageStep(vp.width());
     horizontalScrollBar()->setSingleStep(40);
+    horizontalScrollBar()->setValue(valH);
 
-    verticalScrollBar()->setRange(0, std::max(0, contentH - vp.height()));
+    verticalScrollBar()->setRange(0, maxV);
     verticalScrollBar()->setPageStep(vp.height());
     verticalScrollBar()->setSingleStep(40);
+    verticalScrollBar()->setValue(valV);
+    m_updatingScrollBars = false;
 }
 
 void Canvas::centerPage()
 {
     const QSize vp = viewport()->size();
-    const int contentW = int(std::ceil(page().size.width() * m_zoom)) + 2 * kMargin;
-    const int contentH = int(std::ceil(page().size.height() * m_zoom)) + 2 * kMargin;
-    horizontalScrollBar()->setValue((contentW - vp.width()) / 2);
-    verticalScrollBar()->setValue((contentH - vp.height()) / 2);
+    m_viewOffset = QPointF((vp.width() - page().size.width() * m_zoom) / 2.0,
+                           (vp.height() - page().size.height() * m_zoom) / 2.0);
+    if (!vp.isEmpty()) {
+        m_viewInitialized = true;
+        m_lastViewportSize = vp;
+    }
+    updateScrollBars();
+}
+
+void Canvas::panBy(const QPointF &viewDelta)
+{
+    if (viewDelta.isNull())
+        return;
+    if (m_editingItem)
+        commitTextEditing();
+    m_viewOffset += viewDelta;
+    updateScrollBars();
+    viewport()->update();
 }
 
 // ---------------------------------------------------------------- 缩放
@@ -291,13 +333,8 @@ void Canvas::setZoom(double zoom, const QPointF &anchorView)
     const QPointF worldAtAnchor = viewTransform().mapToWorld(anchorView);
 
     m_zoom = clamped;
+    m_viewOffset = anchorView - worldAtAnchor * m_zoom;
     updateScrollBars();
-
-    const QPointF extra = centeringExtra();
-    const double scrollX = extra.x() + kMargin + worldAtAnchor.x() * m_zoom - anchorView.x();
-    const double scrollY = extra.y() + kMargin + worldAtAnchor.y() * m_zoom - anchorView.y();
-    horizontalScrollBar()->setValue(int(std::lround(scrollX)));
-    verticalScrollBar()->setValue(int(std::lround(scrollY)));
 
     viewport()->update();
     emit zoomChanged(m_zoom);
@@ -2776,20 +2813,19 @@ void Canvas::setCurrentPage(int index)
     if (m_editingItem)
         commitTextEditing();
     clearHover();
-    m_pageViews.insert(m_doc.currentIndex(),
-                       {m_zoom, horizontalScrollBar()->value(), verticalScrollBar()->value()});
+    m_pageViews.insert(m_doc.currentIndex(), {m_zoom, m_viewOffset, m_viewInitialized});
     m_doc.setCurrentIndex(index);
     m_selection.clear();
     m_selectedConnector = nullptr;
-    if (m_pageViews.contains(index)) {
+    if (m_pageViews.contains(index) && m_pageViews.value(index).valid) {
         const PageViewState state = m_pageViews.value(index);
         m_zoom = state.zoom;
+        m_viewOffset = state.viewOffset;
+        m_viewInitialized = true;
         updateScrollBars();
-        horizontalScrollBar()->setValue(state.hScroll);
-        verticalScrollBar()->setValue(state.vScroll);
         emit zoomChanged(m_zoom);
     } else {
-        updateScrollBars();
+        centerPage();
     }
     notifyCounts();
     emit currentPageChanged(m_doc.currentIndex());
@@ -3246,7 +3282,21 @@ void Canvas::resizeEvent(QResizeEvent *event)
     if (m_editingItem)
         commitTextEditing();
     QAbstractScrollArea::resizeEvent(event);
-    updateScrollBars();
+    const QSize vp = viewport()->size();
+    if (!vp.isEmpty()) {
+        if (!m_viewInitialized) {
+            centerPage();
+        } else if (!m_lastViewportSize.isEmpty() && vp != m_lastViewportSize) {
+            m_viewOffset += QPointF((vp.width() - m_lastViewportSize.width()) / 2.0,
+                                    (vp.height() - m_lastViewportSize.height()) / 2.0);
+            m_lastViewportSize = vp;
+            updateScrollBars();
+            viewport()->update();
+        } else {
+            m_lastViewportSize = vp;
+            updateScrollBars();
+        }
+    }
 }
 
 void Canvas::wheelEvent(QWheelEvent *event)
@@ -3261,11 +3311,20 @@ void Canvas::wheelEvent(QWheelEvent *event)
         return;
     }
 
-    const int delta = event->angleDelta().y();
-    if (event->modifiers() & Qt::ShiftModifier)
-        horizontalScrollBar()->setValue(horizontalScrollBar()->value() - delta);
-    else
-        verticalScrollBar()->setValue(verticalScrollBar()->value() - delta);
+    const QPoint pixel = event->pixelDelta();
+    if (!pixel.isNull()) {
+        panBy(QPointF(pixel.x(), pixel.y()));
+        event->accept();
+        return;
+    }
+
+    const QPoint angle = event->angleDelta();
+    if (event->modifiers() & Qt::ShiftModifier) {
+        const int delta = angle.y() != 0 ? angle.y() : angle.x();
+        panBy(QPointF(delta, 0.0));
+    } else {
+        panBy(QPointF(angle.x(), angle.y()));
+    }
 
     event->accept();
 }
@@ -3275,10 +3334,22 @@ void Canvas::mousePressEvent(QMouseEvent *event)
     const bool panRequested = event->button() == Qt::MiddleButton
                               || (event->button() == Qt::LeftButton && m_spaceDown);
     if (panRequested) {
+        if (m_editingItem)
+            commitTextEditing();
         clearHover();
         m_panning = true;
         m_panLastPos = event->position();
         viewport()->setCursor(Qt::ClosedHandCursor);
+        event->accept();
+        return;
+    }
+
+    if (event->button() == Qt::RightButton) {
+        m_rightPressed = true;
+        m_rightDragged = false;
+        m_suppressContextMenu = false;
+        m_rightPressPos = event->position();
+        m_panLastPos = event->position();
         event->accept();
         return;
     }
@@ -3457,10 +3528,28 @@ void Canvas::mouseMoveEvent(QMouseEvent *event)
     if (m_panning) {
         const QPointF delta = event->position() - m_panLastPos;
         m_panLastPos = event->position();
-        horizontalScrollBar()->setValue(horizontalScrollBar()->value() - int(delta.x()));
-        verticalScrollBar()->setValue(verticalScrollBar()->value() - int(delta.y()));
+        panBy(delta);
         event->accept();
         return;
+    }
+
+    if (m_rightPressed && (event->buttons() & Qt::RightButton)) {
+        const QPointF pos = event->position();
+        if (!m_rightDragged && (pos - m_rightPressPos).manhattanLength() >= 4.0) {
+            if (m_editingItem)
+                commitTextEditing();
+            clearHover();
+            m_rightDragged = true;
+            m_suppressContextMenu = true;
+            viewport()->setCursor(Qt::ClosedHandCursor);
+        }
+        if (m_rightDragged) {
+            const QPointF delta = pos - m_panLastPos;
+            m_panLastPos = pos;
+            panBy(delta);
+            event->accept();
+            return;
+        }
     }
 
     const ViewTransform vt = viewTransform();
@@ -3663,6 +3752,18 @@ void Canvas::mouseMoveEvent(QMouseEvent *event)
 
 void Canvas::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (event->button() == Qt::RightButton && m_rightPressed) {
+        const bool dragged = m_rightDragged;
+        m_rightPressed = false;
+        m_rightDragged = false;
+        if (dragged) {
+            m_suppressContextMenu = true;
+            viewport()->setCursor(m_spaceDown ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        }
+        event->accept();
+        return;
+    }
+
     if (m_panning) {
         m_panning = false;
         viewport()->setCursor(m_spaceDown ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -4227,6 +4328,11 @@ void Canvas::keyReleaseEvent(QKeyEvent *event)
 
 void Canvas::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (m_suppressContextMenu) {
+        m_suppressContextMenu = false;
+        event->accept();
+        return;
+    }
     const QPointF world = viewTransform().mapToWorld(event->pos());
 
     ShapeItem *hit = page().hitTest(world, 3.0 / m_zoom);

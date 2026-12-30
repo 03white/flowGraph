@@ -8,11 +8,11 @@
 
 namespace {
 
-constexpr int kBoardRadius = 11;
+constexpr int kBoardRadius = 4;
 const QColor kBoardBg(0xEE, 0xEE, 0xEE);
-const QColor kBoardBorder(0xD5, 0xD9, 0xE0);
+const QColor kBoardBorder(0xDC, 0xDC, 0xDC);
 
-// 覆盖在画板最上层：用背景色遮掉圆角外的子控件直角，再描一圈圆角边框。
+// 覆盖在画板最上层：右侧圆角遮罩 + 顶/右/底 1px 边框；左侧与图形面板无缝贴合（直角、无重复左边框）。
 class BoardOverlay : public QWidget
 {
 public:
@@ -30,21 +30,54 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
 
-        const QRectF outer = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-        QPainterPath outerPath;
-        outerPath.addRect(outer);
-        QPainterPath roundedPath;
-        roundedPath.addRoundedRect(outer, kBoardRadius, kBoardRadius);
+        const QRectF full = QRectF(rect());
+        const QRectF borderRect = full.adjusted(0.0, 0.5, -0.5, -0.5);
+        const qreal r = qMin<qreal>(kBoardRadius, qMin(borderRect.width(), borderRect.height()) / 2.0);
 
-        // 圆角以外的区域用内容区底色遮罩，遮住画布/页签的直角
+        // 右上、右下圆角区域（左侧贴合图形面板保持直角）
+        QPainterPath innerPath;
+        innerPath.moveTo(borderRect.left(), borderRect.top());
+        innerPath.lineTo(borderRect.right() - r, borderRect.top());
+        if (r > 0.0) {
+            innerPath.arcTo(QRectF(borderRect.right() - 2.0 * r, borderRect.top(), 2.0 * r, 2.0 * r),
+                            90.0, -90.0);
+        }
+        innerPath.lineTo(borderRect.right(), borderRect.bottom() - r);
+        if (r > 0.0) {
+            innerPath.arcTo(QRectF(borderRect.right() - 2.0 * r, borderRect.bottom() - 2.0 * r,
+                                   2.0 * r, 2.0 * r),
+                            0.0, -90.0);
+        }
+        innerPath.lineTo(borderRect.left(), borderRect.bottom());
+        innerPath.closeSubpath();
+
+        QPainterPath outerPath;
+        outerPath.addRect(full);
+
+        // 仅遮罩右侧圆角以外的区域，遮住画布直角
         p.setPen(Qt::NoPen);
         p.setBrush(kBoardBg);
-        p.drawPath(outerPath.subtracted(roundedPath));
+        p.drawPath(outerPath.subtracted(innerPath));
 
-        // 1px 浅色圆角边框
+        // 顶、右、底 1px 浅色边框（左侧由图形面板右边框承担，避免双线与缝隙）
+        QPainterPath strokePath;
+        strokePath.moveTo(borderRect.left(), borderRect.top());
+        strokePath.lineTo(borderRect.right() - r, borderRect.top());
+        if (r > 0.0) {
+            strokePath.arcTo(QRectF(borderRect.right() - 2.0 * r, borderRect.top(), 2.0 * r, 2.0 * r),
+                             90.0, -90.0);
+        }
+        strokePath.lineTo(borderRect.right(), borderRect.bottom() - r);
+        if (r > 0.0) {
+            strokePath.arcTo(QRectF(borderRect.right() - 2.0 * r, borderRect.bottom() - 2.0 * r,
+                                    2.0 * r, 2.0 * r),
+                             0.0, -90.0);
+        }
+        strokePath.lineTo(borderRect.left(), borderRect.bottom());
+
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(kBoardBorder, 1.0));
-        p.drawRoundedRect(outer, kBoardRadius, kBoardRadius);
+        p.drawPath(strokePath);
     }
 };
 

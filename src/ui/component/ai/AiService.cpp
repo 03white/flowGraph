@@ -367,7 +367,7 @@ void OpenAiCompatibleService::sendMessage(const QString &prompt, const QVector<a
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/json; charset=utf-8"));
     request.setRawHeader("Accept", "text/event-stream");
-    request.setRawHeader("User-Agent", "FGS/1.5.0");
+    request.setRawHeader("User-Agent", "FGS/1.6.0");
     if (!m_config.apiKey.trimmed().isEmpty()) {
         request.setRawHeader(
             "Authorization",

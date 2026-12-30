@@ -93,10 +93,15 @@ namespace {
 
 constexpr int kPropertyCardWidth = 240;
 constexpr int kAiCardWidth = 320;
+constexpr int kSidebarDefaultWidth = 300;
+constexpr int kSidebarMinWidth = 176;
+constexpr int kSidebarMaxWidth = 480;
+constexpr int kSidebarRailWidth = 44;
+constexpr int kSidebarCollapseThreshold = 120;
 
 const char *kStyleSheet = R"(
 QWidget#Root { background: #EEEEEE; }
-QWidget#TopArea { background: #F5F5F5; }
+QWidget#TopArea { background: #EEEEEE; }
 QWidget#ContentArea { background: #EEEEEE; }
 QWidget#RibbonHolder { background: transparent; }
 QWidget#SidebarBody { background: transparent; }
@@ -142,7 +147,7 @@ QWidget#DocumentTabBar { background: transparent; }
 QWidget#MacTabBarRow { background: #E2E5EA; border-bottom: none; }
 QTabBar#DocTabs { background: transparent; }
 QTabBar#DocTabs::tab { background: transparent; border: none;
-                       padding: 6px 10px 0px 10px; margin: 0px 2px 0px 2px;
+                       padding: 6px 10px 0px 10px; margin: 0px;
                        color: #4E5969; font-size: 12px; }
 QTabBar#DocTabs::tab:hover:!selected { background: transparent; color: #1F2329; }
 QTabBar#DocTabs::tab:selected { background: transparent; color: #1F2329; font-weight: 600; }
@@ -184,6 +189,22 @@ QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; background: tr
                                              border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QAbstractScrollArea::corner { background: transparent; }
+QAbstractScrollArea#EditorCanvas { background: #E6E6E6; border: none; }
+QAbstractScrollArea#EditorCanvas::corner { background: #E6E6E6; }
+QAbstractScrollArea#EditorCanvas QScrollBar:vertical {
+    background: #E6E6E6; width: 10px; margin: 0px; padding: 2px 1px;
+}
+QAbstractScrollArea#EditorCanvas QScrollBar:horizontal {
+    background: #E6E6E6; height: 10px; margin: 0px; padding: 1px 2px;
+}
+QAbstractScrollArea#EditorCanvas QScrollBar::handle:vertical,
+QAbstractScrollArea#EditorCanvas QScrollBar::handle:horizontal {
+    background: #BEBEBE; border-radius: 3px;
+}
+QAbstractScrollArea#EditorCanvas QScrollBar::handle:vertical:hover,
+QAbstractScrollArea#EditorCanvas QScrollBar::handle:horizontal:hover {
+    background: #9E9E9E;
+}
 QDockWidget { color: #1F2329; }
 QDockWidget::title { background: #FFFFFF; padding: 6px 10px; border-bottom: 1px solid #E9EBF0; }
 )";
@@ -386,6 +407,164 @@ private:
     int m_count = 0;
 };
 
+// 图形面板与画布之间的隐形拖动分隔条：支持左右拖动调宽、双击恢复默认宽度
+class SidebarResizeHandle : public QWidget
+{
+public:
+    explicit SidebarResizeHandle(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("SidebarResizeHandle"));
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setFixedWidth(6);
+        setCursor(Qt::SplitHCursor);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        setToolTip(QStringLiteral("左右拖动调整图形面板宽度（双击恢复默认）"));
+    }
+
+    std::function<int()> currentWidth;
+    std::function<void(int, bool)> onWidthChanged;
+    std::function<void()> onDoubleClicked;
+
+protected:
+    void enterEvent(QEnterEvent *event) override
+    {
+        m_hover = true;
+        update();
+        QWidget::enterEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        m_hover = false;
+        update();
+        QWidget::leaveEvent(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            m_dragging = true;
+            m_pressGlobalX = event->globalPosition().toPoint().x();
+            m_startWidth = currentWidth ? currentWidth() : kSidebarDefaultWidth;
+            update();
+            event->accept();
+            return;
+        }
+        QWidget::mousePressEvent(event);
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (m_dragging && (event->buttons() & Qt::LeftButton)) {
+            const int dx = event->globalPosition().toPoint().x() - m_pressGlobalX;
+            if (onWidthChanged)
+                onWidthChanged(m_startWidth + dx, false);
+            event->accept();
+            return;
+        }
+        QWidget::mouseMoveEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && m_dragging) {
+            const int dx = event->globalPosition().toPoint().x() - m_pressGlobalX;
+            m_dragging = false;
+            if (onWidthChanged)
+                onWidthChanged(m_startWidth + dx, true);
+            update();
+            event->accept();
+            return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton) {
+            m_dragging = false;
+            if (onDoubleClicked)
+                onDoubleClicked();
+            update();
+            event->accept();
+            return;
+        }
+        QWidget::mouseDoubleClickEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        if (!m_hover && !m_dragging)
+            return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_dragging ? QColor(0x36, 0x68, 0xD8) : QColor(0xC9, 0xCD, 0xD4));
+        const qreal x = (width() - 2.0) / 2.0;
+        const qreal top = 12.0;
+        const qreal h = qMax(0.0, height() - 24.0);
+        p.drawRoundedRect(QRectF(x, top, 2.0, h), 1.0, 1.0);
+    }
+
+private:
+    bool m_hover = false;
+    bool m_dragging = false;
+    int m_pressGlobalX = 0;
+    int m_startWidth = kSidebarDefaultWidth;
+};
+
+// 图形面板内容裁剪宿主：当面板宽度拖入 44px～176px 收起过渡区时，内部容器保持 131px 固定宽并平滑裁剪，
+// 避免流式图形库反复重排、子控件挤压与滚动条闪烁导致的卡顿。
+class SidebarContentHost : public QWidget
+{
+public:
+    explicit SidebarContentHost(int minInnerWidth, QWidget *parent = nullptr)
+        : QWidget(parent)
+        , m_minInnerWidth(minInnerWidth)
+    {
+        setMinimumWidth(0);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    }
+
+    void setInnerWidget(QWidget *inner)
+    {
+        m_inner = inner;
+        if (m_inner) {
+            m_inner->setParent(this);
+            syncInnerGeometry();
+        }
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        syncInnerGeometry();
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        QWidget::showEvent(event);
+        syncInnerGeometry();
+    }
+
+private:
+    void syncInnerGeometry()
+    {
+        if (!m_inner)
+            return;
+        const int innerW = qMax(m_minInnerWidth, width());
+        const int innerH = qMax(0, height());
+        const QRect target(0, 0, innerW, innerH);
+        if (m_inner->geometry() != target)
+            m_inner->setGeometry(target);
+    }
+
+    int m_minInnerWidth = 131;
+    QWidget *m_inner = nullptr;
+};
+
 } // namespace
 
 MainWindow::~MainWindow() = default;
@@ -436,6 +615,14 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
     m_ribbonHolder = ribbonHolder;
     QWidget *sidebar = buildSidebar();
     m_sidebar = sidebar;
+    m_sidebar->installEventFilter(this);
+    auto *splitter = new SidebarResizeHandle(content);
+    splitter->currentWidth = [this] { return m_sidebarWidth; };
+    splitter->onWidthChanged = [this](int w, bool persist) { setSidebarWidth(w, persist); };
+    splitter->onDoubleClicked = [this] {
+        setSidebarWidth(m_sidebarCollapsed ? m_sidebarExpandedWidth : kSidebarDefaultWidth, true);
+    };
+    m_sidebarSplitter = splitter;
     QWidget *canvasColumn = buildCanvasArea();
     m_canvasColumn = canvasColumn;
 
@@ -462,6 +649,7 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
     grid->setColumnStretch(1, 1);
     grid->setRowStretch(1, 1);
     m_contentGrid = grid;
+    QTimer::singleShot(0, this, &MainWindow::positionSidebarSplitter);
 
     rootLayout->addWidget(content, 1);
 
@@ -550,6 +738,11 @@ MainWindow::MainWindow(QWidget *parent, bool startWithHome)
         }
     }
     setRibbonVisible(settings.value(QStringLiteral("ribbonVisible"), true).toBool(), false);
+    const int savedSidebarW =
+        settings.value(QStringLiteral("sidebarWidth"), kSidebarDefaultWidth).toInt();
+    m_sidebarExpandedWidth = std::clamp(savedSidebarW, kSidebarMinWidth, kSidebarMaxWidth);
+    const bool savedCollapsed = settings.value(QStringLiteral("sidebarCollapsed"), false).toBool();
+    setSidebarWidth(savedCollapsed ? kSidebarRailWidth : m_sidebarExpandedWidth, false);
 
     // 自动保存（每 60 秒检查脏标记）
     m_autosavePath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -666,15 +859,16 @@ QWidget *MainWindow::buildTopArea()
     auto *top = new QWidget(this);
     top->setObjectName(QStringLiteral("TopArea"));
     auto *layout = new QVBoxLayout(top);
-    layout->setContentsMargins(0, 4, 0, 0);
+    layout->setContentsMargins(0, 1, 0, 0);
     layout->setSpacing(0);
 
     m_ribbonTabs = new NavTabBar(top);
+    m_ribbonTabs->setBarHeight(30);
     m_ribbonTabs->addTab(QStringLiteral("开始"));
     m_ribbonTabs->addTab(QStringLiteral("排列"));
     m_ribbonTabs->addTab(QStringLiteral("页面"));
     m_ribbonTabs->addTab(QStringLiteral("导出"));
-    m_ribbonTabs->addSvgTab(QStringLiteral("ai"), QStringLiteral("AI"), 17);
+    m_ribbonTabs->addSvgTab(QStringLiteral("ai"), QStringLiteral("AI"), 16);
 
     auto *tabRow = new QWidget(top);
     auto *tabLayout = new QHBoxLayout(tabRow);
@@ -696,7 +890,6 @@ QWidget *MainWindow::buildTopArea()
     // 右侧保留与左侧文件按钮等宽的空白，保证“开始 / 排列 / 页面”始终居中
     tabLayout->addSpacing(28);
     layout->addWidget(tabRow);
-    layout->addSpacing(2);
 
     // 文件弹出面板
     auto *filePopup = new FileMenuPopup(this);
@@ -773,10 +966,10 @@ QWidget *MainWindow::buildRibbonHolder(QWidget *parent)
         arrow->setFocusPolicy(Qt::NoFocus);
         arrow->setStyleSheet(QStringLiteral(
             "QToolButton{border:1px solid #E5E6EB;border-radius:6px;"
-            "background:rgba(255,255,255,235);color:#4E5969;font-size:18px;"
+            "background:rgba(247,248,250,235);color:#4E5969;font-size:18px;"
             "font-weight:600;padding:0;}"
             "QToolButton:hover{background:#F2F3F5;color:#3668D8;}"
-            "QToolButton:disabled{color:#C9CDD4;background:rgba(255,255,255,180);}"));
+            "QToolButton:disabled{color:#C9CDD4;background:rgba(247,248,250,180);}"));
         arrow->hide();
         connect(arrow, &QToolButton::clicked, this,
                 [this, left] { scrollRibbonBy(left ? -1 : 1); });
@@ -1699,13 +1892,103 @@ QWidget *MainWindow::buildRibbonAi()
 
 // ---------------------------------------------------------------- 左侧
 
+void MainWindow::applySidebarWidthImmediate(int width)
+{
+    const int w = std::max(kSidebarRailWidth, width);
+    m_sidebarWidth = w;
+    const bool collapsed = (w <= kSidebarRailWidth);
+    m_sidebarCollapsed = collapsed;
+    if (m_sidebarContent)
+        m_sidebarContent->setVisible(!collapsed);
+    if (m_sidebarRailSep)
+        m_sidebarRailSep->setVisible(!collapsed);
+    if (m_sidebar)
+        m_sidebar->setFixedWidth(w);
+    positionSidebarSplitter();
+}
+
+void MainWindow::animateSidebarToWidth(int targetWidth, bool collapsed)
+{
+    if (!m_sidebarAnim) {
+        m_sidebarAnim = new QVariantAnimation(this);
+        m_sidebarAnim->setDuration(160);
+        m_sidebarAnim->setEasingCurve(QEasingCurve::OutCubic);
+        connect(m_sidebarAnim, &QVariantAnimation::valueChanged, this,
+                [this](const QVariant &value) { applySidebarWidthImmediate(value.toInt()); });
+        connect(m_sidebarAnim, &QVariantAnimation::finished, this, [this] {
+            applySidebarWidthImmediate(m_sidebarAnimTargetCollapsed ? kSidebarRailWidth
+                                                                    : m_sidebarAnim->endValue().toInt());
+        });
+    }
+    m_sidebarAnim->stop();
+    m_sidebarAnimTargetCollapsed = collapsed;
+    m_sidebarAnim->setStartValue(m_sidebarWidth);
+    m_sidebarAnim->setEndValue(targetWidth);
+    m_sidebarAnim->start();
+}
+
+void MainWindow::setSidebarWidth(int width, bool persist)
+{
+    if (m_sidebarAnim)
+        m_sidebarAnim->stop();
+
+    int maxAllowed = kSidebarMaxWidth;
+    if (this->width() > 0) {
+        const int drawerUsed = m_drawerWidth + m_aiDrawerWidth;
+        const int dynamicMax = this->width() - drawerUsed - 320;
+        if (dynamicMax >= kSidebarMinWidth)
+            maxAllowed = std::min(kSidebarMaxWidth, dynamicMax);
+    }
+
+    const int clamped = std::clamp(width, kSidebarRailWidth, maxAllowed);
+
+    if (!persist) {
+        // 拖动过程中全程线性跟随（44px～maxAllowed），彻底消除 176px～120px 死区停滞感；
+        // 程序直接传入 <= 44px（如初始化/自测）同样即时进入折叠态。
+        if (clamped >= kSidebarMinWidth)
+            m_sidebarExpandedWidth = clamped;
+        applySidebarWidthImmediate(clamped);
+        return;
+    }
+
+    // 松手 / 持久化时：低于折叠阈值平滑吸附至 44px 图标列，介于 120px～176px 平滑回弹至最小展开宽 176px
+    if (clamped < kSidebarCollapseThreshold) {
+        QSettings settings;
+        settings.setValue(QStringLiteral("sidebarCollapsed"), true);
+        settings.setValue(QStringLiteral("sidebarWidth"), m_sidebarExpandedWidth);
+        if (isVisible() && m_sidebarWidth != kSidebarRailWidth)
+            animateSidebarToWidth(kSidebarRailWidth, true);
+        else
+            applySidebarWidthImmediate(kSidebarRailWidth);
+        return;
+    }
+
+    if (clamped < kSidebarMinWidth) {
+        m_sidebarExpandedWidth = kSidebarMinWidth;
+        QSettings settings;
+        settings.setValue(QStringLiteral("sidebarCollapsed"), false);
+        settings.setValue(QStringLiteral("sidebarWidth"), kSidebarMinWidth);
+        if (isVisible() && m_sidebarWidth != kSidebarMinWidth)
+            animateSidebarToWidth(kSidebarMinWidth, false);
+        else
+            applySidebarWidthImmediate(kSidebarMinWidth);
+        return;
+    }
+
+    m_sidebarExpandedWidth = clamped;
+    applySidebarWidthImmediate(clamped);
+    QSettings settings;
+    settings.setValue(QStringLiteral("sidebarCollapsed"), false);
+    settings.setValue(QStringLiteral("sidebarWidth"), clamped);
+}
+
 QWidget *MainWindow::buildSidebar()
 {
     auto *card = new Card(this);
     card->setFillColor(QColor(0xF7, 0xF8, 0xFA));
     card->setBorderVisible(true);
-    card->setRadius(10);
-    card->setFixedWidth(300);
+    card->setCornerRadii(10, 0, 0, 10);
+    card->setFixedWidth(m_sidebarWidth);
 
     auto *outerLayout = new QHBoxLayout(card);
     outerLayout->setContentsMargins(0, 0, 0, 0);
@@ -1750,14 +2033,19 @@ QWidget *MainWindow::buildSidebar()
     auto *railSep = new QFrame(card);
     railSep->setFixedWidth(1);
     railSep->setStyleSheet(QStringLiteral("background: #E5E6EB; border: none;"));
+    m_sidebarRailSep = railSep;
     outerLayout->addWidget(railSep);
 
-    // ---------------- 右侧内容区 ----------------
-    auto *content = new QWidget(card);
+    // ---------------- 右侧内容区（带最小内宽裁剪宿主，拖动收起无卡顿） ----------------
+    auto *contentHost = new SidebarContentHost(kSidebarMinWidth - kSidebarRailWidth - 1, card);
+    m_sidebarContent = contentHost;
+    auto *content = new QWidget(contentHost);
+    m_sidebarInner = content;
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
-    outerLayout->addWidget(content, 1);
+    contentHost->setInnerWidget(content);
+    outerLayout->addWidget(contentHost, 1);
 
     m_sidebarStack = new QStackedWidget(content);
     contentLayout->addWidget(m_sidebarStack, 1);
@@ -1765,6 +2053,8 @@ QWidget *MainWindow::buildSidebar()
     connect(railGroup, &QButtonGroup::idClicked, this, [this](int id) {
         if (m_sidebarStack)
             m_sidebarStack->setCurrentIndex(id);
+        if (m_sidebarCollapsed)
+            setSidebarWidth(m_sidebarExpandedWidth, true);
     });
 
     // ---------------- 图形库根页（顶部页签 + 子页） ----------------
@@ -1776,6 +2066,7 @@ QWidget *MainWindow::buildSidebar()
     m_sideTabs = new NavTabBar(libraryRoot);
     m_sideTabs->setObjectName(QStringLiteral("SidebarTabs"));
     m_sideTabs->setAlignment(Qt::AlignLeft);
+    m_sideTabs->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_sideTabs->addTab(QStringLiteral("图形库"));
     m_sideTabs->addTab(QStringLiteral("我的组件"));
     rootLayout->addWidget(m_sideTabs);
@@ -2000,6 +2291,8 @@ void MainWindow::addShapeGroup(QVBoxLayout *layout, const QString &title,
     header->setObjectName(QStringLiteral("ShapeSectionHeader"));
     header->setFlat(true);
     header->setCursor(Qt::PointingHandCursor);
+    header->setMinimumWidth(0);
+    header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     header->setStyleSheet(QStringLiteral(
         "QPushButton{border:none;background:transparent;color:#1F2329;"
         "font-size:13px;font-weight:500;text-align:left;padding:6px 0;}"));
@@ -2165,6 +2458,23 @@ void MainWindow::positionFloatingTools()
     m_floatingTools->setVisible(m_canvas != nullptr);
 }
 
+void MainWindow::positionSidebarSplitter()
+{
+    if (!m_sidebarSplitter || !m_sidebar || !m_canvasColumn)
+        return;
+    if (!m_sidebar->isVisible() || m_sidebar->width() <= 0) {
+        m_sidebarSplitter->hide();
+        return;
+    }
+    const QRect sideRect = m_sidebar->geometry();
+    const int handleW = m_sidebarSplitter->width();
+    // 浮于图形面板与画布接缝正中：视觉 0 间隙，同时保留 6px 拖动调宽热区
+    const int x = sideRect.right() + 1 - handleW / 2;
+    m_sidebarSplitter->setGeometry(x, sideRect.top(), handleW, sideRect.height());
+    m_sidebarSplitter->show();
+    m_sidebarSplitter->raise();
+}
+
 void MainWindow::updateRibbonArrows()
 {
     if (!m_ribbonScroll || !m_ribbonLeftArrow || !m_ribbonRightArrow || !m_ribbonHolder)
@@ -2219,7 +2529,17 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         case QEvent::Show:
         case QEvent::Move:
             positionFloatingTools();
-            QTimer::singleShot(0, this, &MainWindow::updateRibbonArrows);
+            positionSidebarSplitter();
+            break;
+        default:
+            break;
+        }
+    } else if (watched == m_sidebar) {
+        switch (event->type()) {
+        case QEvent::Resize:
+        case QEvent::Show:
+        case QEvent::Move:
+            positionSidebarSplitter();
             break;
         default:
             break;
@@ -2232,6 +2552,163 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         positionAiDrawerCard();
     }
     return FramelessWindow::eventFilter(watched, event);
+}
+
+void MainWindow::ensureRightDrawerAnimation()
+{
+    if (m_rightDrawerAnim)
+        return;
+    m_rightDrawerAnim = new QVariantAnimation(this);
+    m_rightDrawerAnim->setStartValue(0.0);
+    m_rightDrawerAnim->setEndValue(1.0);
+    connect(m_rightDrawerAnim, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant &value) {
+                const qreal t = value.toReal();
+                const int startTotal = m_drawerStartPropW + m_drawerStartAiW;
+                const int targetTotal = m_drawerTargetPropW + m_drawerTargetAiW;
+                const int totalW = int(std::lround(startTotal + (targetTotal - startTotal) * t));
+
+                int propW = 0;
+                int aiW = 0;
+                const bool switching = (m_drawerStartPropW > 0 && m_drawerTargetAiW > 0)
+                                       || (m_drawerStartAiW > 0 && m_drawerTargetPropW > 0);
+                if (switching) {
+                    // 属性面板 ↔ AI 对话框同帧联动切换：保持右侧总宽度单调平滑过渡（240 ↔ 320），
+                    // 画布边界零回弹、零 1px 抖动，同时完成双抽屉滑入/滑出
+                    aiW = std::clamp(
+                        int(std::lround(m_drawerStartAiW
+                                        + (m_drawerTargetAiW - m_drawerStartAiW) * t)),
+                        0, totalW);
+                    propW = std::clamp(totalW - aiW, 0, kPropertyCardWidth);
+                    aiW = std::clamp(totalW - propW, 0, kAiCardWidth);
+                } else {
+                    propW = std::clamp(
+                        int(std::lround(m_drawerStartPropW
+                                        + (m_drawerTargetPropW - m_drawerStartPropW) * t)),
+                        0, kPropertyCardWidth);
+                    aiW = std::clamp(
+                        int(std::lround(m_drawerStartAiW
+                                        + (m_drawerTargetAiW - m_drawerStartAiW) * t)),
+                        0, kAiCardWidth);
+                }
+                applyRightDrawerWidths(propW, aiW, false);
+            });
+    connect(m_rightDrawerAnim, &QVariantAnimation::finished, this, [this] {
+        applyRightDrawerWidths(m_drawerTargetPropW, m_drawerTargetAiW, true);
+        positionFloatingTools();
+        if (m_aiDrawerOpen && m_aiDrawerPanel)
+            m_aiDrawerPanel->focusInput();
+    });
+}
+
+void MainWindow::applyRightDrawerWidths(int propW, int aiW, bool finished)
+{
+    if (m_propertyDrawer) {
+        m_drawerWidth = propW;
+        if (propW > 0) {
+            if (m_propertyDrawer->isHidden())
+                m_propertyDrawer->show();
+            if (m_propertyDrawer->width() != propW || m_propertyDrawer->maximumWidth() != propW)
+                m_propertyDrawer->setFixedWidth(propW);
+            positionDrawerCard();
+        } else {
+            if (m_propertyDrawer->width() != 0 || m_propertyDrawer->maximumWidth() != 0)
+                m_propertyDrawer->setFixedWidth(0);
+            if (finished)
+                m_propertyDrawer->hide();
+        }
+    }
+    if (m_aiDrawer) {
+        m_aiDrawerWidth = aiW;
+        if (aiW > 0) {
+            if (m_aiDrawer->isHidden()) {
+                m_aiDrawer->show();
+                m_aiDrawer->raise();
+            }
+            if (m_aiDrawer->width() != aiW || m_aiDrawer->maximumWidth() != aiW)
+                m_aiDrawer->setFixedWidth(aiW);
+            positionAiDrawerCard();
+        } else {
+            if (m_aiDrawer->width() != 0 || m_aiDrawer->maximumWidth() != 0)
+                m_aiDrawer->setFixedWidth(0);
+            if (finished)
+                m_aiDrawer->hide();
+        }
+    }
+}
+
+void MainWindow::transitionRightDrawers(bool propertyOpen, bool aiOpen, bool animate)
+{
+    if (propertyOpen && aiOpen)
+        propertyOpen = false;
+
+    m_propertyDrawerOpen = propertyOpen;
+    m_aiDrawerOpen = aiOpen;
+
+    if (m_propertyButton && m_propertyButton->isChecked() != propertyOpen) {
+        const QSignalBlocker blocker(m_propertyButton);
+        m_propertyButton->setChecked(propertyOpen);
+    }
+
+    const int targetPropW = (propertyOpen && m_propertyDrawer) ? kPropertyCardWidth : 0;
+    const int targetAiW = (aiOpen && m_aiDrawer) ? kAiCardWidth : 0;
+
+    if (m_rightDrawerAnim)
+        m_rightDrawerAnim->stop();
+
+    if (aiOpen && m_aiDrawerPanel)
+        m_aiDrawerPanel->reloadHistory();
+
+    if (!animate) {
+        m_drawerStartPropW = targetPropW;
+        m_drawerTargetPropW = targetPropW;
+        m_drawerStartAiW = targetAiW;
+        m_drawerTargetAiW = targetAiW;
+        applyRightDrawerWidths(targetPropW, targetAiW, true);
+        if (aiOpen && m_aiDrawerPanel)
+            m_aiDrawerPanel->focusInput();
+        positionFloatingTools();
+        return;
+    }
+
+    if (m_drawerWidth == targetPropW && m_aiDrawerWidth == targetAiW) {
+        applyRightDrawerWidths(targetPropW, targetAiW, true);
+        if (aiOpen && m_aiDrawerPanel)
+            m_aiDrawerPanel->focusInput();
+        return;
+    }
+
+    ensureRightDrawerAnimation();
+    m_drawerStartPropW = m_drawerWidth;
+    m_drawerTargetPropW = targetPropW;
+    m_drawerStartAiW = m_aiDrawerWidth;
+    m_drawerTargetAiW = targetAiW;
+
+    if (m_propertyDrawer && (m_drawerStartPropW > 0 || m_drawerTargetPropW > 0)) {
+        m_propertyDrawer->setFixedWidth(m_drawerStartPropW);
+        m_propertyDrawer->show();
+        positionDrawerCard();
+    }
+    if (m_aiDrawer && (m_drawerStartAiW > 0 || m_drawerTargetAiW > 0)) {
+        m_aiDrawer->setFixedWidth(m_drawerStartAiW);
+        m_aiDrawer->show();
+        m_aiDrawer->raise();
+        positionAiDrawerCard();
+    }
+
+    const bool switching = (m_drawerStartPropW > 0 && m_drawerTargetAiW > 0)
+                           || (m_drawerStartAiW > 0 && m_drawerTargetPropW > 0);
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    if (switching)
+        curve.addCubicBezierSegment(QPointF(0.25, 0.90), QPointF(0.30, 1.0), QPointF(1.0, 1.0));
+    else
+        curve.addCubicBezierSegment(QPointF(0.22, 1.0), QPointF(0.36, 1.0), QPointF(1.0, 1.0));
+
+    m_rightDrawerAnim->setDuration(switching ? 260 : 240);
+    m_rightDrawerAnim->setEasingCurve(curve);
+    m_rightDrawerAnim->setStartValue(0.0);
+    m_rightDrawerAnim->setEndValue(1.0);
+    m_rightDrawerAnim->start();
 }
 
 void MainWindow::buildPropertyDock()
@@ -2257,23 +2734,7 @@ void MainWindow::buildPropertyDock()
     layout->addWidget(m_propertyPanel, 1);
     m_propertyPanelCard = card;
 
-    m_drawerAnim = new QVariantAnimation(this);
-    m_drawerAnim->setDuration(200);
-    m_drawerAnim->setEasingCurve(QEasingCurve::OutCubic);
-    connect(m_drawerAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-        if (!m_propertyDrawer)
-            return;
-        m_drawerWidth = value.toInt();
-        m_propertyDrawer->setFixedWidth(m_drawerWidth);
-        positionDrawerCard();
-        QTimer::singleShot(0, this, &MainWindow::updateRibbonArrows);
-    });
-    connect(m_drawerAnim, &QVariantAnimation::finished, this, [this] {
-        if (m_propertyDrawer && m_drawerWidth <= 0)
-            m_propertyDrawer->hide();
-        positionFloatingTools();
-        updateRibbonArrows();
-    });
+    ensureRightDrawerAnimation();
 
     if (m_propertyDrawer) {
         m_propertyDrawer->show();
@@ -2291,10 +2752,9 @@ void MainWindow::positionDrawerCard()
 {
     if (!m_propertyPanelCard || !m_propertyDrawer)
         return;
-    const int drawerW = m_propertyDrawer->width();
     const int cardH = std::max(0, m_propertyDrawer->height());
-    // 卡片固定 288 宽并贴住抽屉右缘（内容区网格右侧外边距 12px 提供窗口边距）
-    m_propertyPanelCard->setGeometry(drawerW - kPropertyCardWidth, 0, kPropertyCardWidth, cardH);
+    // 卡片左缘对齐抽屉左缘（x = 0）：展开/收起时整张卡片从窗口右缘丝滑滑入/滑出，不裁剪标题区
+    m_propertyPanelCard->setGeometry(0, 0, kPropertyCardWidth, cardH);
     m_propertyPanelCard->show();
 }
 
@@ -2322,24 +2782,7 @@ void MainWindow::buildAiDock()
     layout->addWidget(m_aiDrawerPanel, 1);
     m_aiDrawerCard = card;
 
-    m_aiDrawerAnim = new QVariantAnimation(this);
-    m_aiDrawerAnim->setDuration(220);
-    m_aiDrawerAnim->setEasingCurve(QEasingCurve::OutCubic);
-    connect(m_aiDrawerAnim, &QVariantAnimation::valueChanged, this,
-            [this](const QVariant &value) {
-                if (!m_aiDrawer)
-                    return;
-                m_aiDrawerWidth = value.toInt();
-                m_aiDrawer->setFixedWidth(m_aiDrawerWidth);
-                positionAiDrawerCard();
-                QTimer::singleShot(0, this, &MainWindow::updateRibbonArrows);
-            });
-    connect(m_aiDrawerAnim, &QVariantAnimation::finished, this, [this] {
-        if (m_aiDrawer && m_aiDrawerWidth <= 0)
-            m_aiDrawer->hide();
-        positionFloatingTools();
-        updateRibbonArrows();
-    });
+    ensureRightDrawerAnimation();
 
     if (m_aiDrawer) {
         m_aiDrawer->show();
@@ -2353,9 +2796,9 @@ void MainWindow::positionAiDrawerCard()
 {
     if (!m_aiDrawerCard || !m_aiDrawer)
         return;
-    const int drawerW = m_aiDrawer->width();
     const int cardH = std::max(0, m_aiDrawer->height());
-    m_aiDrawerCard->setGeometry(drawerW - kAiCardWidth, 0, kAiCardWidth, cardH);
+    // 卡片左缘对齐抽屉左缘（x = 0），与属性面板一致实现从右缘整卡滑入/滑出
+    m_aiDrawerCard->setGeometry(0, 0, kAiCardWidth, cardH);
     m_aiDrawerCard->show();
 }
 
@@ -2363,97 +2806,20 @@ void MainWindow::setAiDrawerOpen(bool open, bool animate)
 {
     if (!m_aiDrawer)
         return;
-    if (open && m_propertyDrawer && !m_propertyDrawer->isHidden()) {
-        if (m_propertyButton) {
-            const QSignalBlocker blocker(m_propertyButton);
-            m_propertyButton->setChecked(false);
-        }
-        setPropertyDrawerOpen(false, false);
-    }
-    m_aiDrawerOpen = open;
-    const int target = open ? kAiCardWidth : 0;
-    if (m_aiDrawerAnim)
-        m_aiDrawerAnim->stop();
-    if (!animate) {
-        m_aiDrawerWidth = target;
-        if (open) {
-            m_aiDrawer->show();
-            m_aiDrawer->raise();
-            m_aiDrawer->setFixedWidth(target);
-            positionAiDrawerCard();
-            if (m_aiDrawerPanel) {
-                m_aiDrawerPanel->reloadHistory();
-                m_aiDrawerPanel->focusInput();
-            }
-        } else {
-            m_aiDrawer->setFixedWidth(0);
-            m_aiDrawer->hide();
-        }
-        positionFloatingTools();
-        updateRibbonArrows();
-        return;
-    }
-    if (!open && m_aiDrawer->isHidden()) {
-        m_aiDrawerWidth = 0;
-        return;
-    }
-    if (open) {
-        m_aiDrawer->show();
-        m_aiDrawer->raise();
-        if (m_aiDrawerPanel) {
-            m_aiDrawerPanel->reloadHistory();
-            m_aiDrawerPanel->focusInput();
-        }
-    }
-    if (!m_aiDrawerAnim) {
-        m_aiDrawerWidth = target;
-        m_aiDrawer->setFixedWidth(target);
-        positionAiDrawerCard();
-        if (!open)
-            m_aiDrawer->hide();
-        return;
-    }
-    m_aiDrawerAnim->setStartValue(m_aiDrawerWidth);
-    m_aiDrawerAnim->setEndValue(target);
-    m_aiDrawerAnim->start();
+    if (open)
+        transitionRightDrawers(false, true, animate);
+    else
+        transitionRightDrawers(m_propertyDrawerOpen, false, animate);
 }
 
 void MainWindow::setPropertyDrawerOpen(bool open, bool animate)
 {
-    if (open && m_aiDrawerOpen)
-        setAiDrawerOpen(false, false);
     if (!m_propertyDrawer)
         return;
-    const int target = open ? kPropertyCardWidth : 0;
-    if (m_drawerAnim)
-        m_drawerAnim->stop();
-    if (!animate) {
-        m_drawerWidth = target;
-        if (open) {
-            m_propertyDrawer->show();
-            m_propertyDrawer->setFixedWidth(target);
-            positionDrawerCard();
-        } else {
-            m_propertyDrawer->setFixedWidth(0);
-            m_propertyDrawer->hide();
-        }
-        positionFloatingTools();
-        updateRibbonArrows();
-        return;
-    }
-    if (!open && m_propertyDrawer->isHidden()) {
-        m_drawerWidth = 0;
-        return;
-    }
     if (open)
-        m_propertyDrawer->show();
-    if (!m_drawerAnim) {
-        m_propertyDrawer->setFixedWidth(target);
-        return;
-    }
-    m_drawerAnim->setStartValue(m_drawerWidth);
-    m_drawerAnim->setEndValue(target);
-    m_drawerAnim->start();
+        transitionRightDrawers(true, false, animate);
+    else
+        transitionRightDrawers(false, m_aiDrawerOpen, animate);
 }
 
 // ---------------------------------------------------------------- 状态栏
@@ -2476,7 +2842,7 @@ void MainWindow::buildStatusBar()
     IconButton *pageListButton = new IconButton(m_statusPageTabs);
     pageListButton->setObjectName(QStringLiteral("StatusPageListButton"));
     pageListButton->setIconName(QStringLiteral("layers"), 16);
-    pageListButton->setToolTip(QStringLiteral("页面列表"));
+    pageListButton->setToolTip(QStringLiteral("画布列表"));
     connect(pageListButton, &IconButton::clicked, this, [this, pageListButton] {
         if (!m_canvas)
             return;
@@ -2487,7 +2853,7 @@ void MainWindow::buildStatusBar()
                 QIcon(svgicons::pixmap(QStringLiteral("document"), 14,
                                        i == current ? svgicons::activeColor()
                                                     : svgicons::normalColor())),
-                m_canvas->pageName(i));
+                QStringLiteral("画布%1").arg(i + 1));
             if (i == current) {
                 QFont f = action->font();
                 f.setBold(true);
@@ -2499,15 +2865,10 @@ void MainWindow::buildStatusBar()
             });
         }
         menu.addSeparator();
-        QAction *add = menu.addAction(QStringLiteral("新建页面"));
+        QAction *add = menu.addAction(QStringLiteral("新建画布"));
         connect(add, &QAction::triggered, this, [this] {
             if (m_canvas)
                 m_canvas->addPage();
-        });
-        QAction *rename = menu.addAction(QStringLiteral("重命名当前页…"));
-        connect(rename, &QAction::triggered, this, [this] {
-            if (m_canvas)
-                renamePageAt(m_canvas->currentPage());
         });
         menu.exec(pageListButton->mapToGlobal(QPoint(0, 0)));
     });
@@ -2527,7 +2888,7 @@ void MainWindow::buildStatusBar()
     IconButton *addPageButton = new IconButton(m_statusPageTabs);
     addPageButton->setObjectName(QStringLiteral("StatusAddPageButton"));
     addPageButton->setIconName(QStringLiteral("plus"), 15);
-    addPageButton->setToolTip(QStringLiteral("新建页面"));
+    addPageButton->setToolTip(QStringLiteral("新建画布"));
     pageTabsLayout->addWidget(addPageButton, 0, Qt::AlignVCenter);
     statusBar()->addWidget(m_statusPageTabs);
 
@@ -2539,29 +2900,25 @@ void MainWindow::buildStatusBar()
         if (m_canvas && index >= 0 && index != m_canvas->currentPage())
             m_canvas->setCurrentPage(index);
     });
-    connect(m_pageTabs, &QTabBar::tabBarDoubleClicked, this,
-            [this](int index) { renamePageAt(index); });
     m_pageTabs->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_pageTabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         if (!m_canvas)
             return;
         const int tab = m_pageTabs->tabAt(pos);
         ContextMenu menu(this);
-        QAction *add = menu.addAction(QStringLiteral("新建页面"));
-        QAction *rename = nullptr;
+        QAction *add = menu.addAction(QStringLiteral("新建画布"));
         QAction *duplicate = nullptr;
         QAction *moveLeft = nullptr;
         QAction *moveRight = nullptr;
         QAction *remove = nullptr;
         if (tab >= 0) {
             menu.addSeparator();
-            rename = menu.addAction(QStringLiteral("重命名…"));
-            duplicate = menu.addAction(QStringLiteral("复制页面"));
+            duplicate = menu.addAction(QStringLiteral("复制画布"));
             moveLeft = menu.addAction(QStringLiteral("左移"));
             moveLeft->setEnabled(tab > 0);
             moveRight = menu.addAction(QStringLiteral("右移"));
             moveRight->setEnabled(tab < m_canvas->pageCount() - 1);
-            remove = menu.addAction(QStringLiteral("删除页面"));
+            remove = menu.addAction(QStringLiteral("删除画布"));
             remove->setEnabled(m_canvas->pageCount() > 1);
         }
         QAction *chosen = menu.exec(m_pageTabs->mapToGlobal(pos));
@@ -2569,8 +2926,6 @@ void MainWindow::buildStatusBar()
             return;
         if (chosen == add)
             m_canvas->addPage();
-        else if (chosen == rename)
-            renamePageAt(tab);
         else if (chosen == duplicate) {
             m_canvas->setCurrentPage(tab);
             m_canvas->duplicateCurrentPage();
@@ -2736,8 +3091,8 @@ void MainWindow::updateTabLabel(Canvas *canvas)
     const QString name = path.isEmpty() ? QStringLiteral("未命名") : QFileInfo(path).fileName();
     const QString dirty = canvas->isModified() ? QStringLiteral(" •") : QString();
     m_docTabs->setTabLabel(index, name + dirty, path.isEmpty() ? name : path);
-    m_docTabs->setTabIcon(index, QIcon(svgicons::pixmap(QStringLiteral("document"), 14,
-                                                        QColor(0x36, 0x68, 0xD8))));
+    m_docTabs->setTabIcon(index, QIcon(svgicons::pixmap(QStringLiteral("tab-document"), 15,
+                                                        Qt::white)));
 }
 
 void MainWindow::attachCanvas(Canvas *canvas)
@@ -2910,6 +3265,12 @@ void MainWindow::activateTab(int index)
         m_sidebar->setVisible(!isHome);
         m_sidebar->setEnabled(!isHome);
     }
+    if (m_sidebarSplitter) {
+        m_sidebarSplitter->setVisible(!isHome);
+        m_sidebarSplitter->setEnabled(!isHome);
+        if (!isHome)
+            QTimer::singleShot(0, this, &MainWindow::positionSidebarSplitter);
+    }
     if (m_floatingTools)
         m_floatingTools->setVisible(!isHome);
     if (m_propertyButton)
@@ -2968,8 +3329,8 @@ void MainWindow::showHomeTab()
     if (m_docTabs) {
         m_docTabs->insertTab(0, QStringLiteral("首页"));
         m_docTabs->setTabClosable(0, false);
-        m_docTabs->setTabIcon(0, QIcon(svgicons::pixmap(QStringLiteral("home"), 14,
-                                                        QColor(0x4E, 0x59, 0x69))));
+        m_docTabs->setTabIcon(0, QIcon(svgicons::pixmap(QStringLiteral("tab-home"), 15,
+                                                        Qt::white)));
     }
     if (m_homePage)
         m_homePage->refresh();
@@ -3785,9 +4146,9 @@ void MainWindow::refreshPageTabs()
         m_pageTabs->removeTab(0);
     if (!m_canvas)
         return;
-    const QStringList names = m_canvas->pageNames();
-    for (int i = 0; i < names.size(); ++i)
-        m_pageTabs->addTab(names.at(i));
+    const int count = m_canvas->pageCount();
+    for (int i = 0; i < count; ++i)
+        m_pageTabs->addTab(QStringLiteral("画布%1").arg(i + 1));
     m_pageTabs->setCurrentIndex(m_canvas->currentPage());
 }
 

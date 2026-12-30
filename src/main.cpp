@@ -19,12 +19,15 @@
 #include <QImage>
 #include <QImageReader>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QAbstractButton>
 #include <QPalette>
 #include <QPushButton>
+#include <QSettings>
 #include <QStyleFactory>
+#include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
 
@@ -805,6 +808,11 @@ void runSelfTest(MainWindow &window)
             check(drawerTop >= ribbonBottom,
                   QStringLiteral("AI 抽屉位于工具栏下方，不遮挡工具栏"));
         }
+        auto *aiHeaderTitle =
+            aiDrawerPanel ? aiDrawerPanel->findChild<QLabel *>(QStringLiteral("AiChatTitle")) : nullptr;
+        check(aiHeaderTitle && !aiHeaderTitle->pixmap(Qt::ReturnByValue).isNull()
+                  && aiHeaderTitle->text().isEmpty(),
+              QStringLiteral("AI 对话框顶部标题已替换为 AI 艺术字图标"));
         auto *closeButton = qobject_cast<QAbstractButton *>(
             aiDrawerPanel ? aiDrawerPanel->findChild<QWidget *>(QStringLiteral("AiDrawerCloseButton"))
                           : nullptr);
@@ -816,6 +824,48 @@ void runSelfTest(MainWindow &window)
         }
         check(!aiDrawer->isVisible() || aiDrawer->width() == 0,
               QStringLiteral("点击关闭按钮后 AI 抽屉动画收起"));
+
+        // 属性面板 <-> AI 对话框联动切换：总宽度保持在 [240, 320] 单调平滑过渡，不闪回 0
+        auto *propDrawer = window.findChild<QWidget *>(QStringLiteral("PropertyDrawer"));
+        if (propDrawer) {
+            window.setPropertyPanelOpen(true, false);
+            QApplication::processEvents();
+            int minTotalDuringSwitch = 9999;
+            int maxTotalDuringSwitch = 0;
+            QTimer probe;
+            probe.setInterval(15);
+            QObject::connect(&probe, &QTimer::timeout, [&] {
+                const int pw = propDrawer->isVisible() ? propDrawer->width() : 0;
+                const int aw = aiDrawer->isVisible() ? aiDrawer->width() : 0;
+                minTotalDuringSwitch = std::min(minTotalDuringSwitch, pw + aw);
+                maxTotalDuringSwitch = std::max(maxTotalDuringSwitch, pw + aw);
+            });
+            probe.start();
+            window.setAiDrawerOpen(true, true);
+            QEventLoop switchToAiLoop;
+            QTimer::singleShot(350, &switchToAiLoop, &QEventLoop::quit);
+            switchToAiLoop.exec();
+            probe.stop();
+            check(minTotalDuringSwitch >= 240 && maxTotalDuringSwitch <= 320
+                      && (!propDrawer->isVisible() || propDrawer->width() == 0)
+                      && aiDrawer->isVisible() && aiDrawer->width() == 320,
+                  QStringLiteral("属性面板切换到 AI 对话框时右侧总宽连续过渡无回弹"));
+
+            minTotalDuringSwitch = 9999;
+            maxTotalDuringSwitch = 0;
+            probe.start();
+            window.setPropertyPanelOpen(true, true);
+            QEventLoop switchToPropLoop;
+            QTimer::singleShot(350, &switchToPropLoop, &QEventLoop::quit);
+            switchToPropLoop.exec();
+            probe.stop();
+            check(minTotalDuringSwitch >= 240 && maxTotalDuringSwitch <= 320
+                      && (!aiDrawer->isVisible() || aiDrawer->width() == 0)
+                      && propDrawer->isVisible() && propDrawer->width() == 240,
+                  QStringLiteral("AI 对话框切回属性面板时右侧总宽连续过渡无回弹"));
+            window.setPropertyPanelOpen(false, false);
+            QApplication::processEvents();
+        }
     }
 
     // 27. AI 画布指令：解析、上下文、执行、组合撤销重做与破坏性操作风险评估
@@ -978,6 +1028,147 @@ void runSelfTest(MainWindow &window)
         check(readable, QStringLiteral("导出 GIF 可被读取且包含多帧动画"));
         QFile::remove(gifPath);
     }
+
+    // 30. 无限画布与页面自由平移（UX-80）
+    if (actionCanvas) {
+        actionCanvas->fitToWindow();
+        QApplication::processEvents();
+        QWidget *vp = actionCanvas->viewport();
+        const QPointF origin0 = actionCanvas->worldToView(QPointF(0, 0));
+
+        // 中键拖动：即使在 fitToWindow 低缩放下，页面也能自由移动
+        sendMouse(vp, QEvent::MouseButtonPress, QPointF(200, 200), Qt::MiddleButton, Qt::MiddleButton);
+        sendMouse(vp, QEvent::MouseMove, QPointF(380, 320), Qt::MiddleButton, Qt::MiddleButton);
+        sendMouse(vp, QEvent::MouseButtonRelease, QPointF(380, 320), Qt::MiddleButton, Qt::NoButton);
+        const QPointF origin1 = actionCanvas->worldToView(QPointF(0, 0));
+        check(std::abs((origin1.x() - origin0.x()) - 180.0) < 2.0
+                  && std::abs((origin1.y() - origin0.y()) - 120.0) < 2.0,
+              QStringLiteral("低缩放下中键拖动可自由移动中间页面且不回弹"));
+
+        // 右键拖动：单手右键拖动也可无空间限制平移画布
+        sendMouse(vp, QEvent::MouseButtonPress, QPointF(300, 300), Qt::RightButton, Qt::RightButton);
+        sendMouse(vp, QEvent::MouseMove, QPointF(100, 140), Qt::RightButton, Qt::RightButton);
+        sendMouse(vp, QEvent::MouseButtonRelease, QPointF(100, 140), Qt::RightButton, Qt::NoButton);
+        const QPointF origin2 = actionCanvas->worldToView(QPointF(0, 0));
+        check(std::abs((origin2.x() - origin1.x()) + 200.0) < 2.0
+                  && std::abs((origin2.y() - origin1.y()) + 160.0) < 2.0,
+              QStringLiteral("右键拖动可无空间限制自由平移页面"));
+
+        // 适应窗口一键复位居中
+        actionCanvas->fitToWindow();
+        QApplication::processEvents();
+        const QPointF origin3 = actionCanvas->worldToView(QPointF(0, 0));
+        check(std::abs(origin3.x() - origin0.x()) < 2.0
+                  && std::abs(origin3.y() - origin0.y()) < 2.0,
+              QStringLiteral("适应窗口可将自由移动后的页面重新居中复位"));
+    }
+
+    // 31. 首标签不错位 + 图形面板可调宽度（UX-81）
+    {
+        auto *docTabs = window.findChild<QTabBar *>(QStringLiteral("DocTabs"));
+        if (docTabs && docTabs->count() >= 2) {
+            const QRect homeRect = docTabs->tabRect(0);
+            const QRect firstDocRect = docTabs->tabRect(1);
+            check(homeRect.left() == 0 && firstDocRect.left() == homeRect.right() + 1
+                      && docTabs->width() >= firstDocRect.right() + 1,
+                  QStringLiteral("新建文档标签后首页仍位于最左且与新文档标签紧密衔接无错位"));
+        } else {
+            check(false, QStringLiteral("新建文档标签后首页仍位于最左且与新文档标签紧密衔接无错位"));
+        }
+
+        auto *splitter = window.findChild<QWidget *>(QStringLiteral("SidebarResizeHandle"));
+        check(splitter != nullptr && splitter->isVisible(),
+              QStringLiteral("文档视图下图形面板右侧存在可拖动调宽手柄"));
+
+        const int originalW = window.sidebarWidth();
+        const auto palettes = window.findChildren<QWidget *>();
+        QWidget *basicPalette = nullptr;
+        for (QWidget *w : palettes) {
+            if (w->metaObject()->className() == QByteArray("ShapePalette") && w->isVisible()
+                && w->height() > 0) {
+                basicPalette = w;
+                break;
+            }
+        }
+        window.setSidebarWidth(420, false);
+        QApplication::processEvents();
+        const int wideW = window.sidebarWidth();
+        const int widePaletteH = basicPalette ? basicPalette->height() : 0;
+        window.setSidebarWidth(184, false);
+        QApplication::processEvents();
+        const int narrowW = window.sidebarWidth();
+        const int narrowPaletteH = basicPalette ? basicPalette->height() : 0;
+        window.setSidebarWidth(originalW, false);
+        QApplication::processEvents();
+        check(narrowW == 184 && wideW == 420 && window.sidebarWidth() == originalW,
+              QStringLiteral("图形面板支持左右调整宽度并保持合法范围"));
+        check(basicPalette && narrowPaletteH > widePaletteH,
+              QStringLiteral("图形面板拉窄时图形库按流式布局自动折行增高"));
+
+        // 拖至阈值以下折叠为 44px（仅剩三个图标按钮列），点击图标按钮重新展开
+        window.setSidebarWidth(44, false);
+        QApplication::processEvents();
+        check(window.isSidebarCollapsed() && window.sidebarWidth() == 44,
+              QStringLiteral("图形面板可收窄至内容区为 0 仅保留左侧图标列"));
+        auto *shapesBtn = qobject_cast<QAbstractButton *>(
+            window.findChild<QWidget *>(QStringLiteral("SidebarShapesRailButton")));
+        if (shapesBtn) {
+            shapesBtn->click();
+            QApplication::processEvents();
+        }
+        check(!window.isSidebarCollapsed() && window.sidebarWidth() == originalW,
+              QStringLiteral("折叠状态下点击左侧图标按钮可重新展开图形面板"));
+        window.setSidebarWidth(originalW, false);
+    }
+
+    // 32. 状态栏画布序号 + 图形面板过渡区无卡顿 + 彩色实心标签图标 + 首页文件表格（UX-85）
+    {
+        auto *pageTabs = window.findChild<QTabBar *>(QStringLiteral("PageTabs"));
+        if (window.canvas()) {
+            window.canvas()->addPage();
+            QApplication::processEvents();
+        }
+        check(pageTabs && pageTabs->count() >= 2
+                  && pageTabs->tabText(0) == QStringLiteral("画布1")
+                  && pageTabs->tabText(1) == QStringLiteral("画布2"),
+              QStringLiteral("底部状态栏画布标签仅显示「画布1」「画布2」而不显示页名称"));
+
+        // 拖动过渡区（44px～176px）连续跟随不卡死在 176px
+        const int savedW = window.sidebarWidth();
+        window.setSidebarWidth(140, false);
+        QApplication::processEvents();
+        const int midDragW = window.sidebarWidth();
+        window.setSidebarWidth(savedW, false);
+        QApplication::processEvents();
+        check(midDragW == 140, QStringLiteral("图形面板向左拖动至 140px 连续平滑缩小无卡顿死区"));
+
+        auto *docTabs = window.findChild<QTabBar *>(QStringLiteral("DocTabs"));
+        check(docTabs && docTabs->count() >= 2
+                  && !docTabs->tabIcon(0).isNull()
+                  && !docTabs->tabIcon(1).isNull(),
+              QStringLiteral("首页与文档标签页均已加载彩色实心标签图标"));
+
+        // 切到首页检查文件表格列头与数据行
+        QSettings settings;
+        const QStringList oldRecent = settings.value(QStringLiteral("recentFiles")).toStringList();
+        const QString probePath = QDir::tempPath() + QStringLiteral("/fgs_home_table_probe.fg");
+        QFile probeFile(probePath);
+        if (probeFile.open(QIODevice::WriteOnly)) {
+            probeFile.write("{}");
+            probeFile.close();
+        }
+        settings.setValue(QStringLiteral("recentFiles"), QStringList{probePath});
+        if (docTabs && docTabs->count() >= 1) {
+            docTabs->setCurrentIndex(0);
+            QApplication::processEvents();
+        }
+        auto *tableHeader = window.findChild<QWidget *>(QStringLiteral("HomeRecentTableHeader"));
+        auto *recentRow = window.findChild<QWidget *>(QStringLiteral("HomeRecentItem"));
+        check(tableHeader != nullptr && recentRow != nullptr,
+              QStringLiteral("首页最近文件以四列表格形式展示列头与文件行"));
+        settings.setValue(QStringLiteral("recentFiles"), oldRecent);
+        QFile::remove(probePath);
+    }
 }
 
 } // namespace
@@ -992,7 +1183,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("FlowGraph"));
     app.setApplicationDisplayName(QStringLiteral("FGS"));
     app.setOrganizationName(QStringLiteral("FlowGraph"));
-    app.setApplicationVersion(QStringLiteral("1.5.0"));
+    app.setApplicationVersion(QStringLiteral("1.6.0"));
     applyPlatformUiFont(app);
     app.setWindowIcon(QIcon(QStringLiteral(":/appicon.png")));
 

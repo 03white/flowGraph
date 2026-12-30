@@ -37,6 +37,9 @@
         <file alias="icons/ui/anim.svg">icons/ui/anim.svg</file>
         <file alias="icons/ui/group.svg">icons/ui/group.svg</file>
         <file alias="icons/ui/home.svg">icons/ui/home.svg</file>
+        <file alias="icons/ui/tab-home.svg">icons/ui/tab-home.svg</file>
+        <file alias="icons/ui/tab-document.svg">icons/ui/tab-document.svg</file>
+        <file alias="icons/ui/tab-svg.svg">icons/ui/tab-svg.svg</file>
         <file alias="icons/ui/image.svg">icons/ui/image.svg</file>
         <file alias="icons/ui/import.svg">icons/ui/import.svg</file>
         <file alias="icons/ui/italic.svg">icons/ui/italic.svg</file>

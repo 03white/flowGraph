@@ -6,6 +6,7 @@ class QHBoxLayout;
 class QIcon;
 class QPaintEvent;
 class QPropertyAnimation;
+class QResizeEvent;
 class QTabBar;
 class QToolButton;
 
@@ -45,9 +46,11 @@ signals:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void installCloseButton(int index);
+    void syncTabsWidth();
 
     QHBoxLayout *m_layout = nullptr;
     QPropertyAnimation *m_leftMarginAnim = nullptr;

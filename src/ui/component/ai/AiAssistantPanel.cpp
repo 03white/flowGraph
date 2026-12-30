@@ -443,7 +443,7 @@ void AiAssistantPanel::buildUi()
     auto *header = new QWidget(chatArea);
     header->setObjectName(QStringLiteral("AiChatHeader"));
     auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(m_drawerMode ? 8 : 10, 8, m_drawerMode ? 10 : 20, 8);
+    headerLayout->setContentsMargins(m_drawerMode ? 12 : 10, 8, m_drawerMode ? 10 : 20, 8);
     headerLayout->setSpacing(m_drawerMode ? 4 : 8);
     m_sidebarToggleButton = new IconButton(header);
     m_sidebarToggleButton->setObjectName(QStringLiteral("AiSidebarToggleButton"));
@@ -453,21 +453,32 @@ void AiAssistantPanel::buildUi()
     connect(m_sidebarToggleButton, &IconButton::clicked, this, &AiAssistantPanel::toggleSidebar);
     if (!m_drawerMode)
         headerLayout->addWidget(m_sidebarToggleButton, 0, Qt::AlignVCenter);
-    m_chatTitle = new QLabel(QStringLiteral("新对话"), header);
+    m_chatTitle = new QLabel(header);
     m_chatTitle->setObjectName(QStringLiteral("AiChatTitle"));
     if (m_drawerMode) {
-        m_chatTitle->setMinimumWidth(0);
-        m_chatTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        const QPixmap aiLogo = svgicons::pixmapFitHeight(QStringLiteral("ai"), 18);
+        if (!aiLogo.isNull())
+            m_chatTitle->setPixmap(aiLogo);
+        else
+            m_chatTitle->setText(QStringLiteral("AI"));
+        m_chatTitle->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        m_chatTitle->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_chatTitle->setToolTip(QStringLiteral("AI 助手"));
+        m_chatTitle->setAccessibleName(QStringLiteral("AI"));
+        headerLayout->addWidget(m_chatTitle, 0, Qt::AlignVCenter);
+        headerLayout->addStretch(1);
+    } else {
+        m_chatTitle->setText(QStringLiteral("新对话"));
+        headerLayout->addWidget(m_chatTitle, 0);
     }
-    headerLayout->addWidget(m_chatTitle, m_drawerMode ? 1 : 0);
     m_chatSubtitle = new QLabel(header);
     m_chatSubtitle->setObjectName(QStringLiteral("AiChatSubtitle"));
-    if (m_drawerMode)
+    if (m_drawerMode) {
         m_chatSubtitle->hide();
-    else
+    } else {
         headerLayout->addWidget(m_chatSubtitle);
-    if (!m_drawerMode)
         headerLayout->addStretch(1);
+    }
     m_badge = new QLabel(QStringLiteral("未配置 AI"), header);
     m_badge->setObjectName(QStringLiteral("AiChatBadge"));
     headerLayout->addWidget(m_badge);
@@ -631,6 +642,10 @@ void AiAssistantPanel::updateChatHeader()
     if (!m_chatTitle || !m_chatSubtitle)
         return;
     const ai::Conversation *conv = m_activeId.isEmpty() ? nullptr : m_store.find(m_activeId);
+    if (m_drawerMode) {
+        m_chatTitle->setToolTip(conv ? conv->title : QStringLiteral("AI 助手"));
+        return;
+    }
     if (conv) {
         m_chatTitle->setText(conv->title);
         m_chatTitle->setToolTip(conv->title);

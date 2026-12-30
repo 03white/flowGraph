@@ -11,6 +11,7 @@ public:
     explicit Card(QWidget *parent = nullptr);
 
     void setRadius(int radius);
+    void setCornerRadii(int topLeft, int topRight, int bottomRight, int bottomLeft);
     int radius() const { return m_radius; }
 
     void setFillColor(const QColor &color);
@@ -21,6 +22,10 @@ protected:
 
 private:
     int m_radius = 10;
+    int m_topLeft = 10;
+    int m_topRight = 10;
+    int m_bottomRight = 10;
+    int m_bottomLeft = 10;
     QColor m_fill{0xFF, 0xFF, 0xFF};
     bool m_borderVisible = true;
 };

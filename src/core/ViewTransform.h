@@ -6,9 +6,8 @@
 // 视口坐标 ↔ 世界坐标（页面像素坐标）的唯一换算入口。
 //
 //   view = world * zoom + offset
-//   offset = margin - scrollValue
 //
-// 除缩放与平移外不支持视图旋转，因此用两个标量即可完整描述视口状态。
+// 除缩放与无限画布自由平移外不支持视图旋转，因此用缩放因子与二维偏移即可完整描述视口状态。
 struct ViewTransform
 {
     double zoom = 1.0;

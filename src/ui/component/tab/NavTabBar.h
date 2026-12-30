@@ -25,6 +25,7 @@ public:
 
     // 小号、左对齐（左侧面板使用）
     void setCompact(bool compact);
+    void setBarHeight(int height);
     void setAlignment(Qt::Alignment alignment);
 
     QRectF indicatorRect() const { return m_indicatorRect; }

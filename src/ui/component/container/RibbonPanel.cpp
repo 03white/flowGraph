@@ -6,7 +6,7 @@
 #include <QPaintEvent>
 
 namespace {
-const QColor kFill(0xFF, 0xFF, 0xFF);
+const QColor kFill(0xF7, 0xF8, 0xFA);
 const QColor kBorder(0xE9, 0xEB, 0xF0);
 constexpr int kRadius = 8;
 constexpr int kShadowTop = 3;    // 卡片上方留白，避免投影圆角被顶部裁剪

@@ -246,9 +246,9 @@ private:
                       DrawingConnector, AdjustBend, DragGuideH, DragGuideV };
 
     struct ViewTransform viewTransform() const;
-    QPointF centeringExtra() const;
     void updateScrollBars();
     void centerPage();
+    void panBy(const QPointF &viewDelta);
     QRectF pageRectInView() const;
     void drawGrid(QPainter &painter, const QRectF &pageRect);
     void paintItems(QPainter &painter);
@@ -317,8 +317,17 @@ private:
     Mode m_mode = Mode::Idle;
 
     double m_zoom = 1.0;
+    QPointF m_viewOffset;
+    QPointF m_scrollOrigin;
+    QSize m_lastViewportSize;
+    bool m_viewInitialized = false;
+    bool m_updatingScrollBars = false;
     bool m_spaceDown = false;
     bool m_panning = false;
+    bool m_rightPressed = false;
+    bool m_rightDragged = false;
+    bool m_suppressContextMenu = false;
+    QPointF m_rightPressPos;
     QPointF m_panLastPos;
 
     QPointF m_pressWorld;
@@ -376,8 +385,8 @@ private:
     struct PageViewState
     {
         double zoom = 1.0;
-        int hScroll = 0;
-        int vScroll = 0;
+        QPointF viewOffset;
+        bool valid = false;
     };
     QHash<int, PageViewState> m_pageViews;
 

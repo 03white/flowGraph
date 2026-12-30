@@ -51,6 +51,9 @@ public:
     // 开发辅助/外部控制：展开或收起属性抽屉
     void setPropertyPanelOpen(bool open, bool animate = true);
     void setAiDrawerOpen(bool open, bool animate = true);
+    void setSidebarWidth(int width, bool persist = false);
+    int sidebarWidth() const { return m_sidebarWidth; }
+    bool isSidebarCollapsed() const { return m_sidebarCollapsed; }
     // 外部打开文件（命令行参数 / macOS 文件打开事件）
     bool openFile(const QString &path);
     // 新建空白文档标签并激活（命令行开发参数等场景使用）
@@ -102,6 +105,9 @@ private:
     QWidget *buildCanvasArea();
     QWidget *buildRail(QWidget *parent);
     void positionFloatingTools();
+    void positionSidebarSplitter();
+    void applySidebarWidthImmediate(int width);
+    void animateSidebarToWidth(int targetWidth, bool collapsed);
     void updateRibbonArrows();
     void scrollRibbonBy(int direction);
     void setPropertyDrawerOpen(bool open, bool animate = true);
@@ -110,6 +116,9 @@ private:
     void buildPropertyDock();
     void buildAiDock();
     void positionAiDrawerCard();
+    void ensureRightDrawerAnimation();
+    void applyRightDrawerWidths(int propW, int aiW, bool finished);
+    void transitionRightDrawers(bool propertyOpen, bool aiOpen, bool animate);
     void applyStyle();
 
     void addShapeGroup(QVBoxLayout *layout, const QString &title,
@@ -217,6 +226,15 @@ private:
     int m_activeTab = -1;
     QWidget *m_topArea = nullptr;
     QWidget *m_sidebar = nullptr;
+    QWidget *m_sidebarContent = nullptr;
+    QWidget *m_sidebarInner = nullptr;
+    QWidget *m_sidebarRailSep = nullptr;
+    QWidget *m_sidebarSplitter = nullptr;
+    QVariantAnimation *m_sidebarAnim = nullptr;
+    bool m_sidebarAnimTargetCollapsed = false;
+    int m_sidebarWidth = 300;
+    int m_sidebarExpandedWidth = 300;
+    bool m_sidebarCollapsed = false;
     QWidget *m_statusPageTabs = nullptr;
     QWidget *m_statusZoomBox = nullptr;
     NavTabBar *m_ribbonTabs = nullptr;
@@ -234,13 +252,17 @@ private:
     QDockWidget *m_propertyDock = nullptr;
     QWidget *m_propertyPanelCard = nullptr;
     QWidget *m_propertyDrawer = nullptr;
-    QVariantAnimation *m_drawerAnim = nullptr;
     int m_drawerWidth = 0;
+    bool m_propertyDrawerOpen = false;
     QWidget *m_aiDrawerCard = nullptr;
     QWidget *m_aiDrawer = nullptr;
-    QVariantAnimation *m_aiDrawerAnim = nullptr;
     int m_aiDrawerWidth = 0;
     bool m_aiDrawerOpen = false;
+    QVariantAnimation *m_rightDrawerAnim = nullptr;
+    int m_drawerStartPropW = 0;
+    int m_drawerTargetPropW = 0;
+    int m_drawerStartAiW = 0;
+    int m_drawerTargetAiW = 0;
     AiAssistantPanel *m_aiDrawerPanel = nullptr;
     Canvas *m_aiDrawerCanvas = nullptr;
     QGridLayout *m_contentGrid = nullptr;

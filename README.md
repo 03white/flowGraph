@@ -90,10 +90,10 @@ open build/macos-clang-vcpkg/Release/FGS.app
 
 ## 发布与安装包
 
-- 当前版本：**v1.5.0**（2026-12-29），版本说明见 `doc/发布/v1.5.0-ReleaseNotes.md`
-- 发布文档：`doc/发布/发布文档.md`（v1.5.0，Windows x64 + macOS Apple Silicon）
+- 当前版本：**v1.6.0**（2026-12-30），版本说明见 `doc/发布/v1.6.0-ReleaseNotes.md`
+- 发布文档：`doc/发布/发布文档.md`（v1.6.0，Windows x64 + macOS Apple Silicon）
 - 应用图标：`resources/icons/app/`（以 `flowgraph-icon.svg` 为设计源，含 1024/512/256 PNG、`FGS.icns`、`FGS.ico`）
-- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FGS-1.5.0-macOS-arm64.dmg`）
+- macOS 打包：`scripts/package_macos.sh [--preset <build-preset>] [--skip-build]`（构建 → ad-hoc 签名 → 生成 `dist/FGS-1.6.0-macOS-arm64.dmg`）
 - Windows：`scripts/build_windows.bat [build-preset]`（按预设构建并 windeployqt 部署到 `build\deploy`，默认 `windows-msvc-vs2022-release`）→ Inno Setup 编译 `installer/windows/FGS.iss`
 
 ## 当前进度
@@ -106,9 +106,9 @@ open build/macos-clang-vcpkg/Release/FGS.app
 | M3 文本渲染与就地编辑 | 已完成 |
 | M4 撤销栈、文件读写、PNG/SVG/PDF、多页面 | 已完成 |
 | M5 对齐分布、辅助线、美化、双平台打包 | 已完成（P1 范围） |
-| UI / 信息架构 / 登录页 / AI 助手（UX-01～UX-77，v1.5.0） | 已完成（登录为界面演示；AI 已接入真实 OpenAI 兼容接口，支持生成流程图插入画布、右侧抽屉与自由操作当前画布；支持画布循环动画与 GIF 导出） |
+| UI / 信息架构 / 登录页 / AI 助手 / 无限画布（UX-01～UX-85，v1.6.0） | 已完成（登录为界面演示；AI 已接入真实 OpenAI 兼容接口与自由操作画布；支持循环动画、GIF 导出、无限画布自由平移、可调/可折叠流式图形面板、丝滑抽屉切换、彩色实心标签图标与首页文件表格） |
 
-> 说明：本文件中 `v1.1`～`v1.58` 等为 UX 功能迭代编号（对应需求编号 UX-01～UX-77）；对外发布版本号以 `CMakeLists.txt` 与 `doc/发布/v1.x.x-ReleaseNotes.md` 为准（当前 **v1.5.0**）。
+> 说明：本文件中 `v1.1`～`v1.66` 等为 UX 功能迭代编号（对应需求编号 UX-01～UX-85）；对外发布版本号以 `CMakeLists.txt` 与 `doc/发布/v1.x.x-ReleaseNotes.md` 为准（当前 **v1.6.0**）。
 
 ## 已实现的交互（M0）
 
@@ -229,12 +229,19 @@ open build/macos-clang-vcpkg/Release/FGS.app
 - **画布循环动画 v1.57（UX-76）**：画布右上角悬浮工具条在属性/网格/适应窗口之后新增「流程图循环动画」开关图标（`anim.svg`）；开启后当前画布进入循环动画（1.8s 周期）：连接线沿起点→终点方向循环流动两个实心绿色粒子（按连接线序号错峰、两端渐入渐出、大小随线宽）；仅影响画布绘制，不修改文档数据、不标脏、不进入撤销栈、不影响导出；切换文档时旧画布停止动画并按按钮状态同步新画布
 - **GIF 动图导出 v1.58（UX-77）**：导出页签新增「导出 GIF」按钮（`anim.svg`），支持倍率 1x/2x/3x，将当前页面的循环动画导出为 GIF89a 无限循环动图（30 帧 × 60ms = 1.8s，绿色粒子沿连接线流动）；内置中位切分 256 色调色板与 LZW 编码，不依赖外部库，成功/失败有统一状态栏与错误弹窗提示
 - **Windows 视觉与配色精调 v1.59（UX-78）**：Windows 标题栏高度统一为 32px 并为文档标签栏添加底部对齐，修复「新建流程图」按钮与首页/文档标签高度不一致问题；`DocTabBar` 改为精确自绘图标与文字并移除 `min-width: 76px`，首页标签按实际内容紧凑对称排布（左右 10px、图标与文字间距 5px）；Windows 最小化/最大化/关闭按钮改为无间距 `34×32` 紧凑排布并启用 Windows 11 柔和淡灰 DWM 边框（`#D0D4DC`）；画布背景加深至 `#DCE0E6`（纸张边框 `#CBD0D8`、画板边框 `#D5D9E0`），右侧 AI 抽屉卡片与内部容器统一为与属性面板一致的 `#F5F5F5`；Windows 切换 `Fusion` 样式基底并启用 `PreferNoHinting` + `PreferAntialias`，工具栏补齐 `SmoothPixmapTransform` 与 `TextAntialiasing`、溢出时为左右翻页箭头预留 `22px` 边距不遮挡「撤销」按钮、Windows 字体下拉默认显示「微软雅黑」并对超宽标签右省略；新增 `--ai` 开发截图参数
+- **画布与图形面板圆角收紧及画布中性灰调优 v1.60（UX-79）**：`CanvasBoard` 画布四个圆角由 `11px` 收小至 `4px`；`Card` 新增 `setCornerRadii()` 分角圆角能力，左侧图形面板右上与右下角圆角由 `10px` 收小至 `4px` 与画布齐平（左上、左下角保持 `10px`）；画布背景由偏蓝暗灰 `#DCE0E6` 调整为更纯净明亮的中性灰 `#E5E5E5`（纸张边框 `#D8D8D8`、画板边框 `#DCDCDC`），与 `#FFFFFF / #F5F5F5 / #EEEEEE` 同色系自然衔接
+- **无限画布与页面自由平移 v1.61（UX-80）**：画布取消固定页面边界限制，改由自由视口偏移 `m_viewOffset` 驱动（`view = world * zoom + m_viewOffset`），任意缩放比例下中间页面均可自由向任意方向无限移动（不再在小缩放下被锁死在屏幕中央）；支持空格+左键拖动、鼠标中键拖动、鼠标右键拖动（移动 ≥4px 切换为抓手平移，原地单击仍弹右键菜单）、滚轮/Shift+滚轮及触控板双指自由平移；滚动条随内容、视口与探索范围动态双向扩展，Ctrl+滚轮在任意缩放比例下均精准锚定光标缩放；Ctrl+9 / 适应窗口一键将页面重新居中；每页独立记忆缩放与自由偏移位置
+- **首标签错位修复与图形面板可调宽度 v1.62（UX-81）**：修复 Windows 下从首页新建第一个文档标签后，因 `QTabBar` 异步扩宽及 QSS 外边距触发内部 `scrollOffset` 偏移导致新标签顶替首页位置、右侧空出一块区域的问题（改为 `syncTabsWidth()` 同步更新宽度并按是否溢出自动启停滚动按钮、移除标签外边距）；左侧图形面板右侧新增 `6px` 拖动手柄，支持左右拖动实时调整面板宽度（`176px～480px`，受窗口宽度自动限幅，双击恢复默认 `300px`，`QSettings` 持久化记忆）
+- **图形面板真流式布局与画布滚动条配色统一 v1.63（UX-82）**：`ShapePalette` 移除固定网格 `QGridLayout`，改用原生流式布局（`hasHeightForWidth` / `heightForWidth` + `doLayout`，最小宽度仅单格 `40px`），面板拉窄或拉宽时图标实时顺滑折行/回流、下方分组标题动态联动且过滤结果无空洞；画布 `EditorCanvas` 及横向/纵向滚动条轨道与交汇角统一设为与画布完全一致的纯中性灰 `#E5E5E5`（滑块 `#BEBEBE`，悬停 `#9E9E9E`），消除画布底边与右边的浅色条带割裂感
+- **图形面板折叠至图标列与工具栏配色统一 v1.64（UX-83）**：图形面板内容区宽度支持拖小至 `0`（向左侧拖动宽 `< 120px` 自动吸附折叠，仅保留左侧 `44px` 三个图标按钮列并隐藏中间分隔线，最大化画布空间）；折叠状态下点击左侧「模板 / 图形 / 风格」任一图标按钮或双击/向右拖动分隔手柄即可自动重新展开至上次宽度；顶部工具栏 `RibbonPanel` 背景色调整为与图形面板一致的 `#F7F8FA`（同步调整翻页箭头底色）
+- **画布无缝贴合、标签栏降高与 AI 抽屉丝滑联动 v1.65（UX-84）**：画布背景与滚动条区统一调整为 `rgb(230,230,230)`（`#E6E6E6`）；图形面板拖动调宽手柄改为悬浮覆盖在接缝上，图形面板右缘与画布左缘直角 0 间隙无缝贴合；顶部「开始」标签栏高度由 `42px` 收紧至 `31px`；属性面板与 AI 对话框改为单一动画同帧联动切换（右侧总宽 `240 ↔ 320` 连续平滑过渡无闪跳，贝塞尔缓动整卡滑入/滑出并消除动画冗余重算）；AI 对话框顶部文本替换为渐变艺术字 `ai.svg` 图标
+- **状态栏画布序号、标签栏融合、图形面板平滑收起与首页文件表格 v1.66（UX-85）**：底部状态栏画布页签与页面列表统一显示「画布1」「画布2」；顶部「开始」标签区域背景色统一为与工具栏外围一致的 `#EEEEEE` 消除水平分割感；消除图形面板向左拖动收起时的 `176px～120px` 死区与内容重排卡顿，支持连续平滑拖至 `44px` 并在松手后平滑吸附折叠或回弹；重绘彩色实心标签页图标（`tab-home.svg` / `tab-document.svg`）；首页「最近打开」改版为四列无框文件表格（文件名 / 文件类型 / 拥有者 / 修改时间）与「7天内 / 1个月内 / 更早」时间分组
 - **尚未实现**：真实登录鉴权与注册/找回密码、AI 服务后端代理与密钥托管、云文件/协作/回收站/导入/收藏后端、富文本混排、LaTeX 公式渲染、Visio/draw.io 外部格式互通
 
 ## 自测
 
 ```bash
 # 以官方 Qt 预设为例（本机构建目录为 build/macos-clang-ninja/Release）
-./build/macos-clang-ninja/Release/FGS.app/Contents/MacOS/FGS --selftest   # 143 项交互自测
+./build/macos-clang-ninja/Release/FGS.app/Contents/MacOS/FGS --selftest   # 159 项交互自测
 ./build/macos-clang-vcpkg/Release/FGS.app/Contents/MacOS/FGS --demo --screenshot /tmp/fg.png
 ```

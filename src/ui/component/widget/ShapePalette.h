@@ -5,9 +5,7 @@
 #include <QVector>
 #include <QWidget>
 
-class QGridLayout;
-
-// 图形库图标网格：固定列数，自绘图标与悬停底色，支持按名称过滤与拖拽到画布。
+// 图形库图标流式网格：随可用宽度自动折行/回流，自绘图标与悬停底色，支持按名称过滤与拖拽到画布。
 class ShapePalette : public QWidget
 {
     Q_OBJECT
@@ -23,17 +21,27 @@ public:
     void clearFilter();
     bool hasVisibleItems() const;
 
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override;
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
 signals:
     void shapeActivated(shapes::Kind kind);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     class Item;
 
     void rebuild();
+    int doLayout(int width, bool apply) const;
+
     QVector<shapes::Kind> m_kinds;
     QVector<Item *> m_items;
-    QGridLayout *m_grid = nullptr;
-    int m_columns = 5;
+    int m_defaultColumns = 5;
+    mutable int m_lastLayoutHeight = 0;
     QString m_filter;
     bool m_colored = false;
 };

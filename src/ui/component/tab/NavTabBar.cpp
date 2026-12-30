@@ -16,7 +16,7 @@ constexpr int kTabGap = 4;
 constexpr int kIndicatorDuration = 200;
 const QColor kInk(0x4E, 0x59, 0x69);
 const QColor kAccent(0x36, 0x68, 0xD8);
-const QColor kHover(0xF2, 0xF3, 0xF5);
+const QColor kHover(0x1F, 0x23, 0x29, 14);
 }
 
 NavTabBar::NavTabBar(QWidget *parent)
@@ -71,7 +71,8 @@ QRectF NavTabBar::targetIndicatorRect(int index) const
     const qreal x1 = geo.at(index).first;
     const qreal x2 = geo.at(index).second;
     const qreal w = m_compact ? 18 : 20;
-    return QRectF((x1 + x2 - w) / 2.0, height() - 6, w, 3);
+    const qreal bottomGap = height() <= 32 ? 4.0 : 6.0;
+    return QRectF((x1 + x2 - w) / 2.0, height() - bottomGap, w, 3);
 }
 
 void NavTabBar::updateIndicator(bool animate)
@@ -106,6 +107,15 @@ void NavTabBar::setCompact(bool compact)
     m_padding = compact ? 10 : 18;
     m_height = compact ? 34 : 40;
     m_fontPixel = compact ? 13 : 15;
+    setFixedHeight(m_height);
+    updateGeometry();
+    updateIndicator(false);
+    update();
+}
+
+void NavTabBar::setBarHeight(int height)
+{
+    m_height = qMax(24, height);
     setFixedHeight(m_height);
     updateGeometry();
     updateIndicator(false);
@@ -187,16 +197,20 @@ void NavTabBar::paintEvent(QPaintEvent *event)
     QFont baseFont = font();
     baseFont.setPixelSize(m_fontPixel);
 
+    const int hoverPad = height() <= 32 ? 3 : 6;
+    const qreal labelBottomTrim = height() <= 32 ? 2.0 : 0.0;
+
     for (int i = 0; i < m_tabs.size(); ++i) {
         const qreal x1 = geo.at(i).first;
         const qreal x2 = geo.at(i).second;
         const QRectF tabRect(x1, 0, x2 - x1, height());
+        const QRectF labelRect = tabRect.adjusted(0, 0, 0, -labelBottomTrim);
 
         const bool active = i == m_current;
         if (m_hover == i && !active) {
             p.setPen(Qt::NoPen);
             p.setBrush(kHover);
-            p.drawRoundedRect(tabRect.adjusted(0, 6, 0, -6), 6, 6);
+            p.drawRoundedRect(tabRect.adjusted(0, hoverPad, 0, -hoverPad), 6, 6);
         }
 
         const bool hasSvg = i < m_tabIcons.size() && !m_tabIcons.at(i).isEmpty();
@@ -207,8 +221,8 @@ void NavTabBar::paintEvent(QPaintEvent *event)
             if (!pm.isNull()) {
                 const int pw = qRound(pm.width() / pm.devicePixelRatio());
                 const int ph = qRound(pm.height() / pm.devicePixelRatio());
-                const qreal px = tabRect.center().x() - pw / 2.0;
-                const qreal py = tabRect.center().y() - ph / 2.0;
+                const qreal px = labelRect.center().x() - pw / 2.0;
+                const qreal py = labelRect.center().y() - ph / 2.0;
                 p.drawPixmap(QPointF(px, py), pm);
                 drewSvg = true;
             }
@@ -218,7 +232,7 @@ void NavTabBar::paintEvent(QPaintEvent *event)
             f.setWeight(active ? QFont::DemiBold : QFont::Normal);
             p.setFont(f);
             p.setPen(active ? kAccent : kInk);
-            p.drawText(tabRect, Qt::AlignCenter, m_tabs.at(i));
+            p.drawText(labelRect, Qt::AlignCenter, m_tabs.at(i));
         }
     }
 

@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPropertyAnimation>
+#include <QResizeEvent>
 #include <QTabBar>
 #include <QToolButton>
 
@@ -197,10 +198,10 @@ DocumentTabBar::DocumentTabBar(QWidget *parent)
     m_tabs->setMovable(true);
     m_tabs->setTabsClosable(false);
     m_tabs->setElideMode(Qt::ElideRight);
-    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setUsesScrollButtons(false);
     m_tabs->setFocusPolicy(Qt::NoFocus);
     m_tabs->setFixedHeight(32);
-    m_tabs->setIconSize(QSize(14, 14));
+    m_tabs->setIconSize(QSize(15, 15));
     m_tabs->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_tabs->setContextMenuPolicy(Qt::CustomContextMenu);
     m_tabs->setMouseTracking(true);
@@ -264,6 +265,7 @@ void DocumentTabBar::setLeftMargin(int margin)
     m_leftMargin = margin;
     if (m_layout)
         m_layout->setContentsMargins(m_leftMargin, 0, 4, 0);
+    syncTabsWidth();
     update();
 }
 
@@ -282,12 +284,37 @@ void DocumentTabBar::setFirstTabInset(int margin, bool animate)
     m_leftMarginAnim->start();
 }
 
+void DocumentTabBar::syncTabsWidth()
+{
+    if (!m_tabs)
+        return;
+    const int totalW = m_tabs->count() > 0 ? m_tabs->sizeHint().width() : 0;
+    const int addW = m_addButton ? m_addButton->sizeHint().width() : 0;
+    int availW = totalW;
+    if (width() > 0)
+        availW = qMax(80, width() - m_leftMargin - 4 - addW);
+
+    const bool overflow = width() > 0 && totalW > availW;
+    // 未溢出时关闭滚动按钮，强制清空 QTabBar 内部 scrollOffset，
+    // 防止新建/切换标签时在布局异步扩宽前触发 makeVisible 导致「首页」被滚出左侧并右侧留空。
+    if (m_tabs->usesScrollButtons() != overflow)
+        m_tabs->setUsesScrollButtons(overflow);
+    const int targetW = overflow ? availW : totalW;
+    if (m_tabs->width() != targetW || m_tabs->minimumWidth() != targetW
+        || m_tabs->maximumWidth() != targetW) {
+        m_tabs->setFixedWidth(targetW);
+        m_tabs->updateGeometry();
+        if (m_layout)
+            m_layout->activate();
+    }
+}
+
 void DocumentTabBar::addTab(const QString &title)
 {
     const int index = m_tabs->addTab(title);
     m_tabs->setTabToolTip(index, title);
     installCloseButton(index);
-    m_tabs->updateGeometry();
+    syncTabsWidth();
     update();
 }
 
@@ -296,7 +323,7 @@ void DocumentTabBar::insertTab(int index, const QString &title)
     m_tabs->insertTab(index, title);
     m_tabs->setTabToolTip(index, title);
     installCloseButton(index);
-    m_tabs->updateGeometry();
+    syncTabsWidth();
     update();
 }
 
@@ -325,15 +352,18 @@ void DocumentTabBar::removeTab(int index)
 {
     if (index >= 0 && index < m_tabs->count()) {
         m_tabs->removeTab(index);
-        m_tabs->updateGeometry();
+        syncTabsWidth();
         update();
     }
 }
 
 void DocumentTabBar::setCurrentIndex(int index)
 {
-    if (index >= 0 && index < m_tabs->count())
+    if (index >= 0 && index < m_tabs->count()) {
+        syncTabsWidth();
         m_tabs->setCurrentIndex(index);
+        update();
+    }
 }
 
 int DocumentTabBar::currentIndex() const
@@ -352,7 +382,7 @@ void DocumentTabBar::setTabLabel(int index, const QString &title, const QString 
         return;
     m_tabs->setTabText(index, title);
     m_tabs->setTabToolTip(index, tooltip.isEmpty() ? title : tooltip);
-    m_tabs->updateGeometry();
+    syncTabsWidth();
     update();
 }
 
@@ -361,7 +391,7 @@ void DocumentTabBar::setTabIcon(int index, const QIcon &icon)
     if (index < 0 || index >= m_tabs->count())
         return;
     m_tabs->setTabIcon(index, icon);
-    m_tabs->updateGeometry();
+    syncTabsWidth();
     update();
 }
 
@@ -374,8 +404,14 @@ void DocumentTabBar::setTabClosable(int index, bool closable)
     } else {
         m_tabs->setTabButton(index, QTabBar::RightSide, nullptr);
     }
-    m_tabs->updateGeometry();
+    syncTabsWidth();
     update();
+}
+
+void DocumentTabBar::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    syncTabsWidth();
 }
 
 bool DocumentTabBar::eventFilter(QObject *watched, QEvent *event)
