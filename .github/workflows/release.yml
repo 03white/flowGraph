@@ -17,6 +17,9 @@ jobs:
   macos-build:
     name: Build macOS arm64 DMG
     runs-on: macos-15
+    defaults:
+      run:
+        working-directory: fgs-client
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -45,11 +48,14 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: FGS-macOS-arm64
-          path: dist/FGS-*-macOS-arm64.dmg
+          path: fgs-client/dist/FGS-*-macOS-arm64.dmg
 
   windows-build:
     name: Build Windows x64 installer
     runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: fgs-client
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -73,6 +79,7 @@ jobs:
         run: cmake --build --preset windows-msvc-vs2022-release
 
       - name: Package Windows (deploy + portable zip + installer)
+        shell: pwsh
         run: |
           $issc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $issc)) { throw "ISCC.exe not found at $issc" }
@@ -85,9 +92,9 @@ jobs:
         with:
           name: FGS-Windows-x64
           path: |
-            dist/FGS-*-win64-setup.exe
-            dist/FGS-*-win64-portable.zip
-            dist/SHA256SUMS-windows.txt
+            fgs-client/dist/FGS-*-win64-setup.exe
+            fgs-client/dist/FGS-*-win64-portable.zip
+            fgs-client/dist/SHA256SUMS-windows.txt
 
   publish:
     name: Publish GitHub Release

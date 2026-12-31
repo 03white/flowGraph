@@ -10,6 +10,13 @@ Makefile
 *.o
 *.obj
 
+# Node / TypeScript（fgs-service）
+node_modules/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
 # IDE
 .vscode/
 .vs/
